@@ -119,9 +119,42 @@ export type ProviderAuthMethod = {
   run: (ctx: ProviderAuthContext) => Promise<ProviderAuthResult>;
 };
 
+export type ProviderCapability = "chat" | "embedding" | "audio" | "image" | "video" | "tts";
+
+export type ProviderEmbedRequest = {
+  text: string;
+  model?: string;
+  apiKey: string;
+  baseUrl?: string;
+  headers?: Record<string, string>;
+  timeoutMs: number;
+  fetchFn?: typeof fetch;
+};
+
+export type ProviderEmbedResult = {
+  embedding: number[];
+  model?: string;
+};
+
+export type ProviderEmbedBatchRequest = {
+  texts: string[];
+  model?: string;
+  apiKey: string;
+  baseUrl?: string;
+  headers?: Record<string, string>;
+  timeoutMs: number;
+  fetchFn?: typeof fetch;
+};
+
+export type ProviderEmbedBatchResult = {
+  embeddings: number[][];
+  model?: string;
+};
+
 export type ProviderPlugin = {
   id: string;
   label: string;
+  capabilities?: ProviderCapability[];
   docsPath?: string;
   aliases?: string[];
   envVars?: string[];
@@ -129,7 +162,77 @@ export type ProviderPlugin = {
   auth: ProviderAuthMethod[];
   formatApiKey?: (cred: AuthProfileCredential) => string;
   refreshOAuth?: (cred: OAuthCredential) => Promise<OAuthCredential>;
+  embed?: (req: ProviderEmbedRequest) => Promise<ProviderEmbedResult>;
+  embedBatch?: (req: ProviderEmbedBatchRequest) => Promise<ProviderEmbedBatchResult>;
+  transcribeAudio?: (req: {
+    buffer: Buffer;
+    fileName: string;
+    mime?: string;
+    model?: string;
+    language?: string;
+    prompt?: string;
+    query?: Record<string, string | number | boolean>;
+    apiKey: string;
+    baseUrl?: string;
+    headers?: Record<string, string>;
+    timeoutMs: number;
+    fetchFn?: typeof fetch;
+  }) => Promise<{ text: string; model?: string }>;
+  describeImage?: (req: {
+    buffer: Buffer;
+    fileName: string;
+    mime?: string;
+    model: string;
+    provider: string;
+    prompt?: string;
+    maxTokens?: number;
+    timeoutMs: number;
+    profile?: string;
+    preferredProfile?: string;
+    agentDir: string;
+    apiKey: string;
+    baseUrl?: string;
+    headers?: Record<string, string>;
+  }) => Promise<{ text: string; model?: string }>;
+  describeVideo?: (req: {
+    buffer: Buffer;
+    fileName: string;
+    mime?: string;
+    model?: string;
+    apiKey: string;
+    baseUrl?: string;
+    headers?: Record<string, string>;
+    timeoutMs: number;
+    fetchFn?: typeof fetch;
+  }) => Promise<{ text: string; model?: string }>;
+  textToSpeech?: (req: {
+    text: string;
+    model?: string;
+    voice?: string;
+    apiKey: string;
+    baseUrl?: string;
+    headers?: Record<string, string>;
+    timeoutMs: number;
+    fetchFn?: typeof fetch;
+    telephony?: boolean;
+  }) => Promise<{ audio: Buffer; mime: string; sampleRate?: number }>;
 };
+
+// =============================================================================
+// Plugin Media Providers (STT, TTS, Image, Video)
+// Re-export types from media-understanding for plugin SDK
+// =============================================================================
+
+export {
+  type AudioTranscriptionRequest,
+  type AudioTranscriptionResult,
+  type VideoDescriptionRequest,
+  type VideoDescriptionResult,
+  type ImageDescriptionRequest,
+  type ImageDescriptionResult,
+  type TextToSpeechRequest,
+  type TextToSpeechResult,
+} from "../media-understanding/types.js";
 
 export type OpenClawPluginGatewayMethod = {
   method: string;

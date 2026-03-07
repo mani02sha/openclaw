@@ -823,3 +823,15 @@ export type { ResolvedProviderAuth } from "../agents/model-auth.js";
 
 // Security utilities
 export { redactSensitiveText } from "../logging/redact.js";
+
+// Media provider plugin types
+export type {
+  AudioTranscriptionRequest,
+  AudioTranscriptionResult,
+  VideoDescriptionRequest,
+  VideoDescriptionResult,
+  ImageDescriptionRequest,
+  ImageDescriptionResult,
+  TextToSpeechRequest,
+  TextToSpeechResult,
+} from "../plugins/types.js";

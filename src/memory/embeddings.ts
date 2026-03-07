@@ -165,11 +165,105 @@ async function createLocalEmbeddingProvider(
   };
 }
 
+import { normalizeProviderId } from "../agents/model-selection.js";
+import { getPluginProvidersByCapability, type PluginProviderEntry } from "../plugins/runtime.js";
+
+function mapEmbeddingCapability(cap: string): cap is "embedding" {
+  return cap === "embedding";
+}
+
+function getPluginEmbeddingProvidersSync(): Record<string, EmbeddingProvider> {
+  const providers = getPluginProvidersByCapability(
+    mapEmbeddingCapability,
+    (p: PluginProviderEntry) => {
+      const embedFn = p.embed as
+        | ((req: {
+            text: string;
+            model?: string;
+            apiKey: string;
+            timeoutMs: number;
+          }) => Promise<{ embedding: number[] }>)
+        | undefined;
+      const embedBatchFn = p.embedBatch as
+        | ((req: {
+            texts: string[];
+            model?: string;
+            apiKey: string;
+            timeoutMs: number;
+          }) => Promise<{ embeddings: number[][] }>)
+        | undefined;
+
+      if (!embedFn && !embedBatchFn) {
+        return undefined;
+      }
+      const normalizedId = normalizeProviderId(p.id);
+      return {
+        id: normalizedId,
+        model: p.id,
+        embedQuery: async (text: string) => {
+          if (!embedFn) {
+            throw new Error(`Plugin embedding provider ${p.id} does not implement embed`);
+          }
+          const result = await embedFn({
+            text,
+            model: p.id,
+            apiKey: "",
+            timeoutMs: 60000,
+          });
+          return result.embedding;
+        },
+        embedBatch: async (texts: string[]) => {
+          if (!embedBatchFn) {
+            const results = await Promise.all(
+              texts.map(async (text) => {
+                if (!embedFn) {
+                  throw new Error(`Plugin embedding provider ${p.id} does not implement embed`);
+                }
+                const result = await embedFn({
+                  text,
+                  model: p.id,
+                  apiKey: "",
+                  timeoutMs: 60000,
+                });
+                return result.embedding;
+              }),
+            );
+            return results;
+          }
+          const result = await embedBatchFn({
+            texts,
+            model: p.id,
+            apiKey: "",
+            timeoutMs: 60000,
+          });
+          return result.embeddings;
+        },
+      };
+    },
+  );
+
+  const normalized: Record<string, EmbeddingProvider> = {};
+  for (const [key, provider] of Object.entries(providers)) {
+    normalized[key.toLowerCase()] = provider;
+  }
+  return normalized;
+}
+
+function getOrCreatePluginEmbeddingProviders(): Record<string, EmbeddingProvider> {
+  return getPluginEmbeddingProvidersSync();
+}
+
 export async function createEmbeddingProvider(
   options: EmbeddingProviderOptions,
 ): Promise<EmbeddingProviderResult> {
   const requestedProvider = options.provider;
   const fallback = options.fallback;
+
+  const pluginProviders = getOrCreatePluginEmbeddingProviders();
+  const normalizedRequested = requestedProvider.toLowerCase();
+  if (pluginProviders[normalizedRequested]) {
+    return { provider: pluginProviders[normalizedRequested], requestedProvider };
+  }
 
   const createProvider = async (id: EmbeddingProviderId) => {
     if (id === "local") {
@@ -200,6 +294,11 @@ export async function createEmbeddingProvider(
     provider === "local" ? formatLocalSetupError(err) : formatErrorMessage(err);
 
   if (requestedProvider === "auto") {
+    const pluginProviderKeys = Object.keys(pluginProviders);
+    if (pluginProviderKeys.length > 0) {
+      return { provider: pluginProviders[pluginProviderKeys[0]], requestedProvider };
+    }
+
     const missingKeyErrors: string[] = [];
     let localError: string | null = null;
 
@@ -245,6 +344,15 @@ export async function createEmbeddingProvider(
   } catch (primaryErr) {
     const reason = formatPrimaryError(primaryErr, requestedProvider);
     if (fallback && fallback !== "none" && fallback !== requestedProvider) {
+      const normalizedFallback = fallback.toLowerCase();
+      if (pluginProviders[normalizedFallback]) {
+        return {
+          provider: pluginProviders[normalizedFallback],
+          requestedProvider,
+          fallbackFrom: requestedProvider,
+          fallbackReason: reason,
+        };
+      }
       try {
         const fallbackResult = await createProvider(fallback);
         return {
