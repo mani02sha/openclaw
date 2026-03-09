@@ -4,6 +4,7 @@ import type {
   GroupPolicy,
   MarkdownConfig,
 } from "./types.base.js";
+import type { PairingMessageConfig } from "../pairing/pairing-messages.js";
 import type { ChannelHeartbeatVisibilityConfig } from "./types.channels.js";
 import type { DmConfig } from "./types.messages.js";
 import type { GroupToolPolicyBySenderConfig, GroupToolPolicyConfig } from "./types.tools.js";
@@ -79,6 +80,9 @@ export type IMessageAccountConfig = {
   heartbeat?: ChannelHeartbeatVisibilityConfig;
   /** Outbound response prefix override for this channel/account. */
   responsePrefix?: string;
+  /** Optional pairing message text overrides. Allows white-label deployments to
+   *  customize or suppress OpenClaw branding in pairing challenge messages. */
+  pairingMessage?: PairingMessageConfig;
 };
 
 export type IMessageConfig = {
