@@ -1,10 +1,10 @@
+import type { PairingMessageConfig } from "../pairing/pairing-messages.js";
 import type {
   BlockStreamingCoalesceConfig,
   DmPolicy,
   GroupPolicy,
   MarkdownConfig,
 } from "./types.base.js";
-import type { PairingMessageConfig } from "../pairing/pairing-messages.js";
 import type { ChannelHeartbeatVisibilityConfig } from "./types.channels.js";
 import type { DmConfig } from "./types.messages.js";
 import type { GroupToolPolicyBySenderConfig, GroupToolPolicyConfig } from "./types.tools.js";
