@@ -294,41 +294,36 @@ describe("runCliAgent with process supervisor", () => {
     expect(input.argv?.join(" ")).not.toContain("agent instructions");
   });
 
-  it("rebuilds bootstrap context when a resumed CLI session expires and retries fresh", async () => {
+  it("starts a fresh CLI session with bootstrap context even when transcript history exists", async () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-cli-runner-"));
     await fs.writeFile(path.join(tempDir, "AGENTS.md"), "agent instructions", "utf8");
+    await fs.writeFile(
+      path.join(tempDir, "session.jsonl"),
+      [
+        JSON.stringify({ message: { role: "user", content: "older prompt" } }),
+        JSON.stringify({ message: { role: "assistant", content: "older reply" } }),
+      ].join("\n"),
+      "utf8",
+    );
 
-    supervisorSpawnMock
-      .mockResolvedValueOnce(
-        createManagedRun({
-          reason: "exit",
-          exitCode: 1,
-          exitSignal: null,
-          durationMs: 25,
-          stdout: "",
-          stderr: "session expired",
-          timedOut: false,
-          noOutputTimedOut: false,
-        }),
-      )
-      .mockResolvedValueOnce(
-        createManagedRun({
-          reason: "exit",
-          exitCode: 0,
-          exitSignal: null,
-          durationMs: 25,
-          stdout: "ok",
-          stderr: "",
-          timedOut: false,
-          noOutputTimedOut: false,
-        }),
-      );
+    supervisorSpawnMock.mockResolvedValueOnce(
+      createManagedRun({
+        reason: "exit",
+        exitCode: 0,
+        exitSignal: null,
+        durationMs: 25,
+        stdout: "ok",
+        stderr: "",
+        timedOut: false,
+        noOutputTimedOut: false,
+      }),
+    );
 
     let result: Awaited<ReturnType<typeof runCliAgent>>;
     try {
       result = await runCliAgent({
         sessionId: "s1",
-        sessionKey: "agent:main:cli-expired",
+        sessionKey: "agent:main:cli-fresh-after-transcript",
         sessionFile: path.join(tempDir, "session.jsonl"),
         workspaceDir: tempDir,
         config: {
@@ -342,16 +337,12 @@ describe("runCliAgent with process supervisor", () => {
         provider: "codex-cli",
         model: "gpt-5.2-codex",
         timeoutMs: 1_000,
-        runId: "run-cli-expired",
-        cliSessionId: "stale-thread-123",
+        runId: "run-cli-fresh-after-transcript",
       });
     } finally {
       await fs.rm(tempDir, { recursive: true, force: true });
     }
 
-    expect(supervisorSpawnMock).toHaveBeenCalledTimes(2);
-    const firstInput = supervisorSpawnMock.mock.calls[0]?.[0] as { argv?: string[] };
-    expect(firstInput.argv?.join(" ")).not.toContain("agent instructions");
     expect(result?.meta?.systemPromptReport?.injectedWorkspaceFiles).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

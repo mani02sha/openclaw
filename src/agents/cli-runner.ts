@@ -16,11 +16,7 @@ import {
   buildBootstrapPromptWarning,
   buildBootstrapTruncationReportMeta,
 } from "./bootstrap-budget.js";
-import {
-  makeBootstrapWarn,
-  resolveBootstrapContextForRun,
-  sessionHasAssistantMessages,
-} from "./bootstrap-files.js";
+import { makeBootstrapWarn, resolveBootstrapContextForRun } from "./bootstrap-files.js";
 import { resolveCliBackendConfig } from "./cli-backends.js";
 import {
   appendImagePathsToPrompt,
@@ -126,11 +122,9 @@ export async function runCliAgent(params: {
     moduleUrl: import.meta.url,
   });
 
-  const buildCliPromptContext = async (_cliSessionIdToUse?: string) => {
+  const buildCliPromptContext = async (cliSessionIdToUse?: string) => {
     const hasExistingAssistantMessages =
-      contextInjection === "first-message-only"
-        ? await sessionHasAssistantMessages(params.sessionFile)
-        : false;
+      contextInjection === "first-message-only" ? Boolean(cliSessionIdToUse?.trim()) : false;
     const { bootstrapFiles, contextFiles } = await resolveBootstrapContextForRun({
       workspaceDir,
       config: params.config,
