@@ -110,37 +110,6 @@ export async function runCliAgent(params: {
 
   const sessionLabel = params.sessionKey ?? params.sessionId;
   const contextInjection = params.config?.agents?.defaults?.contextInjection;
-  const hasExistingAssistantMessages =
-    contextInjection === "first-message-only"
-      ? Boolean(params.cliSessionId?.trim()) ||
-        (await sessionHasAssistantMessages(params.sessionFile))
-      : false;
-  const { bootstrapFiles, contextFiles } = await resolveBootstrapContextForRun({
-    workspaceDir,
-    config: params.config,
-    sessionKey: params.sessionKey,
-    sessionId: params.sessionId,
-    warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
-    contextInjection,
-    hasExistingAssistantMessages,
-  });
-  const bootstrapMaxChars = resolveBootstrapMaxChars(params.config);
-  const bootstrapTotalMaxChars = resolveBootstrapTotalMaxChars(params.config);
-  const bootstrapAnalysis = analyzeBootstrapBudget({
-    files: buildBootstrapInjectionStats({
-      bootstrapFiles,
-      injectedFiles: contextFiles,
-    }),
-    bootstrapMaxChars,
-    bootstrapTotalMaxChars,
-  });
-  const bootstrapPromptWarningMode = resolveBootstrapPromptTruncationWarningMode(params.config);
-  const bootstrapPromptWarning = buildBootstrapPromptWarning({
-    analysis: bootstrapAnalysis,
-    mode: bootstrapPromptWarningMode,
-    seenSignatures: params.bootstrapPromptWarningSignaturesSeen,
-    previousSignature: params.bootstrapPromptWarningSignature,
-  });
   const { defaultAgentId, sessionAgentId } = resolveSessionAgentIds({
     sessionKey: params.sessionKey,
     config: params.config,
@@ -156,47 +125,83 @@ export async function runCliAgent(params: {
     cwd: process.cwd(),
     moduleUrl: import.meta.url,
   });
-  const systemPrompt = buildSystemPrompt({
-    workspaceDir,
-    config: params.config,
-    defaultThinkLevel: params.thinkLevel,
-    extraSystemPrompt,
-    ownerNumbers: params.ownerNumbers,
-    heartbeatPrompt,
-    docsPath: docsPath ?? undefined,
-    tools: [],
-    contextFiles,
-    bootstrapTruncationWarningLines: bootstrapPromptWarning.lines,
-    modelDisplay,
-    agentId: sessionAgentId,
-  });
-  const systemPromptReport = buildSystemPromptReport({
-    source: "run",
-    generatedAt: Date.now(),
-    sessionId: params.sessionId,
-    sessionKey: params.sessionKey,
-    provider: params.provider,
-    model: modelId,
-    workspaceDir,
-    bootstrapMaxChars,
-    bootstrapTotalMaxChars,
-    bootstrapTruncation: buildBootstrapTruncationReportMeta({
+
+  const buildCliPromptContext = async (cliSessionIdToUse?: string) => {
+    const hasExistingAssistantMessages =
+      contextInjection === "first-message-only"
+        ? Boolean(cliSessionIdToUse?.trim()) ||
+          (await sessionHasAssistantMessages(params.sessionFile))
+        : false;
+    const { bootstrapFiles, contextFiles } = await resolveBootstrapContextForRun({
+      workspaceDir,
+      config: params.config,
+      sessionKey: params.sessionKey,
+      sessionId: params.sessionId,
+      warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
+      contextInjection,
+      hasExistingAssistantMessages,
+    });
+    const bootstrapMaxChars = resolveBootstrapMaxChars(params.config);
+    const bootstrapTotalMaxChars = resolveBootstrapTotalMaxChars(params.config);
+    const bootstrapAnalysis = analyzeBootstrapBudget({
+      files: buildBootstrapInjectionStats({
+        bootstrapFiles,
+        injectedFiles: contextFiles,
+      }),
+      bootstrapMaxChars,
+      bootstrapTotalMaxChars,
+    });
+    const bootstrapPromptWarningMode = resolveBootstrapPromptTruncationWarningMode(params.config);
+    const bootstrapPromptWarning = buildBootstrapPromptWarning({
       analysis: bootstrapAnalysis,
-      warningMode: bootstrapPromptWarningMode,
-      warning: bootstrapPromptWarning,
-    }),
-    sandbox: { mode: "off", sandboxed: false },
-    systemPrompt,
-    bootstrapFiles,
-    injectedFiles: contextFiles,
-    skillsPrompt: "",
-    tools: [],
-  });
+      mode: bootstrapPromptWarningMode,
+      seenSignatures: params.bootstrapPromptWarningSignaturesSeen,
+      previousSignature: params.bootstrapPromptWarningSignature,
+    });
+    const systemPrompt = buildSystemPrompt({
+      workspaceDir,
+      config: params.config,
+      defaultThinkLevel: params.thinkLevel,
+      extraSystemPrompt,
+      ownerNumbers: params.ownerNumbers,
+      heartbeatPrompt,
+      docsPath: docsPath ?? undefined,
+      tools: [],
+      contextFiles,
+      bootstrapTruncationWarningLines: bootstrapPromptWarning.lines,
+      modelDisplay,
+      agentId: sessionAgentId,
+    });
+    const systemPromptReport = buildSystemPromptReport({
+      source: "run",
+      generatedAt: Date.now(),
+      sessionId: params.sessionId,
+      sessionKey: params.sessionKey,
+      provider: params.provider,
+      model: modelId,
+      workspaceDir,
+      bootstrapMaxChars,
+      bootstrapTotalMaxChars,
+      bootstrapTruncation: buildBootstrapTruncationReportMeta({
+        analysis: bootstrapAnalysis,
+        warningMode: bootstrapPromptWarningMode,
+        warning: bootstrapPromptWarning,
+      }),
+      sandbox: { mode: "off", sandboxed: false },
+      systemPrompt,
+      bootstrapFiles,
+      injectedFiles: contextFiles,
+      skillsPrompt: "",
+      tools: [],
+    });
+    return { systemPrompt, systemPromptReport };
+  };
 
   // Helper function to execute CLI with given session ID
   const executeCliWithSession = async (
     cliSessionIdToUse?: string,
   ): Promise<{
+    systemPromptReport: ReturnType<typeof buildSystemPromptReport>;
     text: string;
     sessionId?: string;
     usage?: {
@@ -207,6 +212,8 @@ export async function runCliAgent(params: {
       total?: number;
     };
   }> => {
+    const promptContext = await buildCliPromptContext(cliSessionIdToUse);
+    const { systemPrompt, systemPromptReport } = promptContext;
     const { sessionId: resolvedSessionId, isNew } = resolveSessionIdToSend({
       backend,
       cliSessionId: cliSessionIdToUse,
@@ -397,15 +404,15 @@ export async function runCliAgent(params: {
         const outputMode = useResume ? (backend.resumeOutput ?? backend.output) : backend.output;
 
         if (outputMode === "text") {
-          return { text: stdout, sessionId: undefined };
+          return { text: stdout, sessionId: undefined, systemPromptReport };
         }
         if (outputMode === "jsonl") {
           const parsed = parseCliJsonl(stdout, backend);
-          return parsed ?? { text: stdout };
+          return parsed ? { ...parsed, systemPromptReport } : { text: stdout, systemPromptReport };
         }
 
         const parsed = parseCliJson(stdout, backend);
-        return parsed ?? { text: stdout };
+        return parsed ? { ...parsed, systemPromptReport } : { text: stdout, systemPromptReport };
       });
 
       return output;
@@ -426,7 +433,7 @@ export async function runCliAgent(params: {
       payloads,
       meta: {
         durationMs: Date.now() - started,
-        systemPromptReport,
+        systemPromptReport: output.systemPromptReport,
         agentMeta: {
           sessionId: output.sessionId ?? params.cliSessionId ?? params.sessionId ?? "",
           provider: params.provider,
@@ -456,7 +463,7 @@ export async function runCliAgent(params: {
           payloads,
           meta: {
             durationMs: Date.now() - started,
-            systemPromptReport,
+            systemPromptReport: output.systemPromptReport,
             agentMeta: {
               sessionId: output.sessionId ?? params.sessionId ?? "",
               provider: params.provider,
