@@ -440,13 +440,20 @@ describe("tilde expansion in file tools", () => {
   it("expandHomePrefix respects process.env.HOME changes", async () => {
     const { expandHomePrefix } = await import("./home-dir.js");
     const originalHome = process.env.HOME;
+    // OPENCLAW_HOME takes precedence over HOME in expandHomePrefix; clear it
+    // so the test can control which home is used via process.env.HOME alone.
+    const originalOpenclawHome = process.env.OPENCLAW_HOME;
     const fakeHome = path.resolve(path.sep, "tmp", "fake-home-test");
     process.env.HOME = fakeHome;
+    delete process.env.OPENCLAW_HOME;
     try {
       const result = expandHomePrefix("~/file.txt");
       expect(path.normalize(result)).toBe(path.join(fakeHome, "file.txt"));
     } finally {
       process.env.HOME = originalHome;
+      if (originalOpenclawHome !== undefined) {
+        process.env.OPENCLAW_HOME = originalOpenclawHome;
+      }
     }
   });
 

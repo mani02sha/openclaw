@@ -1,5 +1,6 @@
 import type { AgentToolResult } from "@mariozechner/pi-agent-core";
 import { loadConfig } from "../config/config.js";
+import type { AccessPolicyConfig } from "../config/types.tools.js";
 import { buildExecApprovalUnavailableReplyPayload } from "../infra/exec-approval-reply.js";
 import {
   hasConfiguredExecApprovalDmRoute,
@@ -64,6 +65,7 @@ export type ProcessGatewayAllowlistParams = {
   maxOutput: number;
   pendingMaxOutput: number;
   trustedSafeBinDirs?: ReadonlySet<string>;
+  permissions?: AccessPolicyConfig;
 };
 
 export type ProcessGatewayAllowlistResult = {
@@ -100,6 +102,7 @@ export async function processGatewayAllowlist(
       command: params.command,
       segments: allowlistEval.segments,
       platform: process.platform,
+      env: params.env,
     });
     if (!enforced.ok || !enforced.command) {
       throw new Error(`exec denied: allowlist execution plan unavailable (${enforced.reason})`);
@@ -369,7 +372,10 @@ export async function processGatewayAllowlist(
     };
   }
 
-  if (hostSecurity === "allowlist" && (!analysisOk || !allowlistSatisfied)) {
+  // When OS-level enforcement (seatbelt/bwrap) is active, skip the allowlist-miss
+  // throw so that commands with shell features (redirections, pipes, ~) pass through
+  // unchanged to sandbox-exec. Seatbelt enforces path permissions at the syscall layer.
+  if (hostSecurity === "allowlist" && (!analysisOk || !allowlistSatisfied) && !params.permissions) {
     throw new Error("exec denied: allowlist miss");
   }
 

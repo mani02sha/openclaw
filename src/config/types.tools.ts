@@ -274,12 +274,38 @@ export type ExecToolConfig = {
   };
 };
 
+/**
+ * Three-character RWX permission string: index 0 = read, 1 = write, 2 = execute.
+ * Each position is either the permission letter or '-' for denied.
+ * Examples: "rwx", "rw-", "r--", "---".
+ */
+export type PermStr = string;
+
+export type AccessPolicyConfig = {
+  /**
+   * Path-glob → permission string map. Longest matching glob wins.
+   * Globs support * (non-separator wildcard), ** (any path), ? (single char).
+   * ~ is expanded to the home directory.
+   */
+  rules?: Record<string, PermStr>;
+  /**
+   * Always-block path globs. Deny wins over rules on any conflict.
+   */
+  deny?: string[];
+  /**
+   * Catch-all permission for paths not matched by rules (default: "---").
+   */
+  default?: PermStr;
+};
+
 export type FsToolsConfig = {
   /**
    * Restrict filesystem tools (read/write/edit/apply_patch) to the agent workspace directory.
    * Default: false (unrestricted, matches legacy behavior).
    */
   workspaceOnly?: boolean;
+  // Path-scoped RWX permissions are configured in the sidecar file
+  // ~/.openclaw/access-policy.json, not in openclaw.json.
 };
 
 export type AgentToolsConfig = {

@@ -6,6 +6,8 @@ Docs: https://docs.openclaw.ai
 
 ### Changes
 
+- Access policy/filesystem RWX: add `access-policy.json` sidecar for per-agent filesystem read/write/exec enforcement via macOS Seatbelt, with glob-pattern rules, deny lists, and longest-match precedence so agents can be scoped to specific directory trees.
+- Access policy: auto-expand bare directory rule paths to `/**` at load time so rules like `~/dev/openclaw` correctly protect all contents, not just the directory entry itself; emits a one-time diagnostic when a rule is corrected.
 - Gateway/node pending work: add narrow in-memory pending-work queue primitives (`node.pending.enqueue` / `node.pending.drain`) and wake-helper reuse as a foundation for dormant-node work delivery. (#41409) Thanks @mbelinky.
 - Git/runtime state: ignore the gateway-generated `.dev-state` file so local runtime state does not show up as untracked repo noise. (#41848) Thanks @smysle.
 - ACP/sessions_spawn: add optional `resumeSessionId` for `runtime: "acp"` so spawned ACP sessions can resume an existing ACPX/Codex conversation instead of always starting fresh. (#41847) Thanks @pejmanjohn.

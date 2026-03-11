@@ -430,6 +430,8 @@ const ToolExecSchema = z.object(ToolExecBaseShape).strict().optional();
 const ToolFsSchema = z
   .object({
     workspaceOnly: z.boolean().optional(),
+    // Path-scoped RWX permissions live in the sidecar file
+    // ~/.openclaw/access-policy.json, not here.
   })
   .strict()
   .optional();

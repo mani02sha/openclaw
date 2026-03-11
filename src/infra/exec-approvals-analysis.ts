@@ -1,3 +1,4 @@
+import os from "node:os";
 import { splitShellArgs } from "../utils/shell-argv.js";
 import {
   resolveCommandResolutionFromArgv,
@@ -567,6 +568,36 @@ function shellEscapeSingleArg(value: string): string {
   return `'${value.replace(/'/g, singleQuoteEscape)}'`;
 }
 
+/**
+ * Expands shell variable references in a single argv token using the supplied
+ * environment map (defaults to process.env).  Matches POSIX shell semantics:
+ * an unset variable expands to an empty string.
+ *
+ * Handles:
+ *   - Leading ~ / ~/ tilde expansion (uses $HOME from env, falls back to os.homedir())
+ *   - $VAR and ${VAR} dollar-variable references
+ *
+ * We expand before single-quoting in buildEnforcedShellCommand so that shell
+ * variable references are resolved to their real values and not passed as literals
+ * (single quotes prevent all shell expansion, including ~ and $VAR).
+ */
+function expandEnvVars(token: string, env: NodeJS.ProcessEnv = process.env): string {
+  // Tilde expansion: ~ or ~/ at the start of a token.
+  let expanded = token;
+  if (expanded === "~" || expanded.startsWith("~/") || expanded.startsWith("~\\")) {
+    const home = env["HOME"] ?? os.homedir();
+    expanded = home + expanded.slice(1);
+  }
+  // $VAR and ${VAR} expansion.
+  return expanded.replace(
+    /\$\{([^}]+)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g,
+    (_match, bracedName: string | undefined, plainName: string | undefined) => {
+      const name = (bracedName ?? plainName) as string;
+      return env[name] ?? "";
+    },
+  );
+}
+
 type ShellSegmentRenderResult = { ok: true; rendered: string } | { ok: false; reason: string };
 
 function rebuildShellCommandFromSource(params: {
@@ -722,7 +753,9 @@ export function buildEnforcedShellCommand(params: {
   command: string;
   segments: ExecCommandSegment[];
   platform?: string | null;
+  env?: NodeJS.ProcessEnv;
 }): { ok: boolean; command?: string; reason?: string } {
+  const env = params.env ?? process.env;
   const rebuilt = rebuildShellCommandFromSource({
     command: params.command,
     platform: params.platform,
@@ -735,7 +768,11 @@ export function buildEnforcedShellCommand(params: {
       if (!argv) {
         return { ok: false, reason: "segment execution plan unavailable" };
       }
-      return { ok: true, rendered: renderQuotedArgv(argv) };
+      // Expand $VAR / ${VAR} references before single-quoting — single quotes
+      // prevent all shell expansion, so without this step shell variables like
+      // $HOME are passed literally and never substituted.
+      const expandedArgv = argv.map((token) => expandEnvVars(token, env));
+      return { ok: true, rendered: renderQuotedArgv(expandedArgv) };
     },
   });
   return finalizeRebuiltShellCommand(rebuilt, params.segments.length);

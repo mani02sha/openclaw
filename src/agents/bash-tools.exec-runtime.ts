@@ -16,6 +16,12 @@ export {
   normalizeExecHost,
   normalizeExecSecurity,
 } from "../infra/exec-approvals.js";
+import type { AccessPolicyConfig } from "../config/types.tools.js";
+import { isBwrapAvailable, wrapCommandWithBwrap } from "../infra/exec-sandbox-bwrap.js";
+import {
+  generateSeatbeltProfile,
+  wrapCommandWithSeatbelt,
+} from "../infra/exec-sandbox-seatbelt.js";
 import { logWarn } from "../logger.js";
 import type { ManagedRun } from "../process/supervisor/index.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
@@ -305,10 +311,30 @@ export async function runExecProcess(opts: {
   sessionKey?: string;
   timeoutSec: number | null;
   onUpdate?: (partialResult: AgentToolResult<ExecToolDetails>) => void;
+  /** When set, wrap the exec command with OS-level path enforcement. */
+  permissions?: AccessPolicyConfig;
 }): Promise<ExecProcessHandle> {
   const startedAt = Date.now();
   const sessionId = createSessionSlug();
-  const execCommand = opts.execCommand ?? opts.command;
+
+  // Apply OS-level path enforcement when permissions are configured and we are
+  // running on the host (no sandbox override). This wraps the command with
+  // sandbox-exec (macOS) or bwrap (Linux) so that variable-expanded paths are
+  // caught at the syscall layer.
+  // Always wrap opts.command (the original shell string) — not opts.execCommand
+  // (the allowlist-enforced/arg-quoted variant) — so shell features like ~
+  // expansion, redirections (2>/dev/null), and pipes are preserved for the shell
+  // spawned inside the sandbox.
+  let baseExecCommand = opts.execCommand ?? opts.command;
+  if (opts.permissions && !opts.sandbox) {
+    if (process.platform === "darwin") {
+      const profile = generateSeatbeltProfile(opts.permissions);
+      baseExecCommand = wrapCommandWithSeatbelt(opts.command, profile);
+    } else if (process.platform === "linux" && (await isBwrapAvailable())) {
+      baseExecCommand = wrapCommandWithBwrap(opts.command, opts.permissions);
+    }
+  }
+  const execCommand = baseExecCommand;
   const supervisor = getProcessSupervisor();
   const shellRuntimeEnv: Record<string, string> = {
     ...opts.env,

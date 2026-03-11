@@ -229,6 +229,76 @@ describe("exec approvals safe shell command builder", () => {
     expect(res.command).toMatch(/'(?:[^']*\/)?rg' '-n' 'needle'/);
     expect(res.command).not.toContain("'env'");
   });
+
+  it("expands $VAR references in argv tokens so they are not passed as literals", () => {
+    if (process.platform === "win32") {
+      return;
+    }
+    const analysis = analyzeShellCommand({
+      command: "ls $HOME/dev",
+      cwd: "/tmp",
+      env: { PATH: "/usr/bin:/bin" },
+      platform: process.platform,
+    });
+    expect(analysis.ok).toBe(true);
+    const homeDir = "/Users/testuser";
+    const res = buildEnforcedShellCommand({
+      command: "ls $HOME/dev",
+      segments: analysis.segments,
+      platform: process.platform,
+      env: { HOME: homeDir, PATH: "/usr/bin:/bin" },
+    });
+    expect(res.ok).toBe(true);
+    // $HOME must be expanded; the literal string '$HOME' must not appear in the enforced command.
+    expect(res.command).not.toContain("$HOME");
+    expect(res.command).toContain(homeDir + "/dev");
+  });
+
+  it("expands leading ~ tilde in argv tokens", () => {
+    if (process.platform === "win32") {
+      return;
+    }
+    const analysis = analyzeShellCommand({
+      command: "ls ~/dev/openclaw/src",
+      cwd: "/tmp",
+      env: { PATH: "/usr/bin:/bin" },
+      platform: process.platform,
+    });
+    expect(analysis.ok).toBe(true);
+    const homeDir = "/Users/testuser";
+    const res = buildEnforcedShellCommand({
+      command: "ls ~/dev/openclaw/src",
+      segments: analysis.segments,
+      platform: process.platform,
+      env: { HOME: homeDir, PATH: "/usr/bin:/bin" },
+    });
+    expect(res.ok).toBe(true);
+    expect(res.command).not.toContain("~/");
+    expect(res.command).toContain(homeDir + "/dev/openclaw/src");
+  });
+
+  it("expands ${VAR} braced references in argv tokens", () => {
+    if (process.platform === "win32") {
+      return;
+    }
+    const analysis = analyzeShellCommand({
+      command: "ls ${HOME}/dev",
+      cwd: "/tmp",
+      env: { PATH: "/usr/bin:/bin" },
+      platform: process.platform,
+    });
+    expect(analysis.ok).toBe(true);
+    const homeDir = "/Users/testuser";
+    const res = buildEnforcedShellCommand({
+      command: "ls ${HOME}/dev",
+      segments: analysis.segments,
+      platform: process.platform,
+      env: { HOME: homeDir, PATH: "/usr/bin:/bin" },
+    });
+    expect(res.ok).toBe(true);
+    expect(res.command).not.toContain("${HOME}");
+    expect(res.command).toContain(homeDir + "/dev");
+  });
 });
 
 describe("exec approvals command resolution", () => {
