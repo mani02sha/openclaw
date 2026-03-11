@@ -120,7 +120,8 @@ export function applyContextInjectionFilter(params: {
 }): WorkspaceBootstrapFile[] {
   const mode = params.contextInjection ?? "always";
   if (mode === "first-message-only" && params.hasExistingAssistantMessages) {
-    return params.files.filter((file) => file.name === DEFAULT_AGENTS_FILENAME);
+    const agentsFiles = params.files.filter((file) => file.name === DEFAULT_AGENTS_FILENAME);
+    return agentsFiles.length > 0 ? agentsFiles : params.files;
   }
   return params.files;
 }

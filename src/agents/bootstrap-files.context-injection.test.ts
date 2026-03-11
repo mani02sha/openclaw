@@ -61,6 +61,16 @@ describe("applyContextInjectionFilter", () => {
     expect(result).toEqual([files[0]]);
   });
 
+  it("first-message-only mode preserves HEARTBEAT.md when it is the lightweight context", () => {
+    const heartbeatFiles = makeFakeFiles(["HEARTBEAT.md"]);
+    const result = applyContextInjectionFilter({
+      files: heartbeatFiles,
+      contextInjection: "first-message-only",
+      hasExistingAssistantMessages: true,
+    });
+    expect(result).toEqual(heartbeatFiles);
+  });
+
   it("undefined mode (default) behaves like always", () => {
     const result = applyContextInjectionFilter({
       files,
