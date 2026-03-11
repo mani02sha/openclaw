@@ -84,6 +84,13 @@ function safeFileName(input: string): string {
   return safeDirName(input);
 }
 
+/**
+ * Channel IDs that are reserved for internal OpenClaw routing and must never
+ * be used as plugin identifiers.  Claiming one of these would silently shadow
+ * a sentinel value and break cross-session message delivery.
+ */
+const RESERVED_CHANNEL_IDS = new Set(["inter_session", "webchat"]);
+
 function validatePluginId(pluginId: string): string | null {
   if (!pluginId) {
     return "invalid plugin name: missing";
@@ -93,6 +100,9 @@ function validatePluginId(pluginId: string): string | null {
   }
   if (pluginId.includes("/") || pluginId.includes("\\")) {
     return "invalid plugin name: path separators not allowed";
+  }
+  if (RESERVED_CHANNEL_IDS.has(pluginId.toLowerCase())) {
+    return `invalid plugin name: "${pluginId}" is a reserved internal channel id`;
   }
   return null;
 }
