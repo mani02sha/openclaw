@@ -376,10 +376,36 @@ function registerEventHandlers(
     },
   });
 
+  const isControlCommand = (event: FeishuMessageEvent): boolean => {
+    if (event.message.message_type !== "text") {
+      return false;
+    }
+    const text = resolveDebounceText(event);
+    return Boolean(text) && core.channel.text.hasControlCommand(text, cfg);
+  };
+
+  const dispatchCommandDirectly = async (event: FeishuMessageEvent) => {
+    await handleFeishuMessage({
+      cfg,
+      event,
+      botOpenId: botOpenIds.get(accountId),
+      botName: botNames.get(accountId),
+      runtime,
+      chatHistories,
+      accountId,
+    });
+  };
+
   eventDispatcher.register({
     "im.message.receive_v1": async (data) => {
       const processMessage = async () => {
         const event = data as unknown as FeishuMessageEvent;
+        // Control commands (/stop, /new, /status) bypass the debouncer and
+        // per-chat queue so they execute immediately during active runs (#42803).
+        if (isControlCommand(event)) {
+          await dispatchCommandDirectly(event);
+          return;
+        }
         await inboundDebouncer.enqueue(event);
       };
       if (fireAndForget) {
