@@ -437,10 +437,18 @@ export function createOpenClawCodingTools(options?: {
       options?.exec?.notifyOnExitEmptySuccess ?? execConfig.notifyOnExitEmptySuccess,
     sandbox: sandbox
       ? {
+          backend: sandbox.backend,
           containerName: sandbox.containerName,
           workspaceDir: sandbox.workspaceDir,
           containerWorkdir: sandbox.containerWorkdir,
           env: sandbox.docker.env,
+          opensandbox: sandbox.opensandbox
+            ? {
+                sandboxId: sandbox.opensandbox.sandboxId,
+                execdBaseUrl: sandbox.opensandbox.execdBaseUrl,
+                apiKey: sandbox.opensandbox.apiKey,
+              }
+            : undefined,
         }
       : undefined,
   });

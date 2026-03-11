@@ -11,6 +11,7 @@ import { ensureSandboxBrowser } from "./browser.js";
 import { resolveSandboxConfigForAgent } from "./config.js";
 import { ensureSandboxContainer } from "./docker.js";
 import { createSandboxFsBridge } from "./fs-bridge.js";
+import { ensureOpenSandboxRuntime } from "./opensandbox.js";
 import { maybePruneSandboxes } from "./prune.js";
 import { resolveSandboxRuntimeStatus } from "./runtime-status.js";
 import { resolveSandboxScopeKey, resolveSandboxWorkspaceDir } from "./shared.js";
@@ -125,6 +126,37 @@ export async function resolveSandboxContext(params: {
     workspaceDir: params.workspaceDir,
   });
 
+  if (cfg.backend === "opensandbox") {
+    const runtime = await ensureOpenSandboxRuntime({
+      config: params.config,
+      cfg,
+      scopeKey,
+      sessionKey: rawSessionKey,
+      workspaceDir,
+    });
+    const sandboxContext: SandboxContext = {
+      enabled: true,
+      backend: "opensandbox",
+      sessionKey: rawSessionKey,
+      workspaceDir,
+      agentWorkspaceDir,
+      workspaceAccess: resolvedCfgWorkspaceAccess(cfg),
+      containerName: runtime.sandboxId,
+      containerWorkdir: cfg.opensandbox.workdir,
+      docker: cfg.docker,
+      opensandbox: {
+        sandboxId: runtime.sandboxId,
+        lifecycleBaseUrl: runtime.lifecycleBaseUrl,
+        execdBaseUrl: runtime.execdBaseUrl,
+        apiKey: runtime.apiKey,
+      },
+      tools: cfg.tools,
+      browserAllowHostControl: false,
+    };
+    sandboxContext.fsBridge = createSandboxFsBridge({ sandbox: sandboxContext });
+    return sandboxContext;
+  }
+
   const docker = await resolveSandboxDockerUser({
     docker: cfg.docker,
     workspaceDir,
@@ -168,6 +200,7 @@ export async function resolveSandboxContext(params: {
 
   const sandboxContext: SandboxContext = {
     enabled: true,
+    backend: "docker",
     sessionKey: rawSessionKey,
     workspaceDir,
     agentWorkspaceDir,
@@ -205,6 +238,10 @@ export async function ensureSandboxWorkspaceForSession(params: {
 
   return {
     workspaceDir,
-    containerWorkdir: cfg.docker.workdir,
+    containerWorkdir: cfg.backend === "opensandbox" ? cfg.opensandbox.workdir : cfg.docker.workdir,
   };
+}
+
+function resolvedCfgWorkspaceAccess(cfg: ReturnType<typeof resolveSandboxConfigForAgent>) {
+  return cfg.workspaceAccess;
 }

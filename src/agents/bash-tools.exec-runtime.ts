@@ -9,6 +9,7 @@ import { enqueueSystemEvent } from "../infra/system-events.js";
 import { scopedHeartbeatWakeOptions } from "../routing/session-key.js";
 import type { ProcessSession } from "./bash-process-registry.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
+import { runOpenSandboxExecProcess } from "./bash-tools.exec-opensandbox.js";
 import type { BashSandboxConfig } from "./bash-tools.shared.js";
 export { applyPathPrepend, findPathKey, normalizePathPrepend } from "../infra/path-prepend.js";
 export {
@@ -384,6 +385,23 @@ export async function runExecProcess(opts: {
     typeof opts.timeoutSec === "number" && opts.timeoutSec > 0
       ? Math.floor(opts.timeoutSec * 1000)
       : undefined;
+
+  if (opts.sandbox?.backend === "opensandbox") {
+    return await runOpenSandboxExecProcess({
+      startedAt,
+      command: opts.command,
+      execCommand,
+      containerWorkdir: opts.containerWorkdir,
+      sandbox: opts.sandbox,
+      usePty: opts.usePty,
+      session,
+      onStdout: handleStdout,
+      onStderr: handleStderr,
+      onUpdate: opts.onUpdate,
+      emitUpdate,
+      maybeNotifyOnExit,
+    });
+  }
 
   const spawnSpec:
     | {

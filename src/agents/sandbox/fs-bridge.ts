@@ -14,6 +14,7 @@ import {
   resolveSandboxFsPathWithMounts,
   type SandboxResolvedFsPath,
 } from "./fs-paths.js";
+import { OpenSandboxFsBridgeImpl } from "./fs-bridge-opensandbox.js";
 import { normalizeContainerPath } from "./path-utils.js";
 import type { SandboxContext, SandboxWorkspaceAccess } from "./types.js";
 
@@ -64,10 +65,12 @@ export type SandboxFsBridge = {
 };
 
 export function createSandboxFsBridge(params: { sandbox: SandboxContext }): SandboxFsBridge {
-  return new SandboxFsBridgeImpl(params.sandbox);
+  return params.sandbox.backend === "opensandbox"
+    ? new OpenSandboxFsBridgeImpl(params.sandbox)
+    : new DockerSandboxFsBridgeImpl(params.sandbox);
 }
 
-class SandboxFsBridgeImpl implements SandboxFsBridge {
+class DockerSandboxFsBridgeImpl implements SandboxFsBridge {
   private readonly sandbox: SandboxContext;
   private readonly mounts: ReturnType<typeof buildSandboxFsMounts>;
   private readonly pathGuard: SandboxFsPathGuard;
@@ -335,7 +338,7 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
 }
 
 function allowsWrites(access: SandboxWorkspaceAccess): boolean {
-  return access === "rw";
+  return access !== "ro";
 }
 
 function coerceStatType(typeRaw?: string): "file" | "directory" | "other" {
