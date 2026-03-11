@@ -13671,8 +13671,6 @@ snapshots:
 
   web-streams-polyfill@3.3.3: {}
 
-  webidl-conversions@3.0.1: {}
-
   whatwg-url@5.0.0:
     dependencies:
       tr46: 0.0.3
