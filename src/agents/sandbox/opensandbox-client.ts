@@ -13,7 +13,7 @@ export function buildOpenSandboxHeaders(apiKey?: string, extra?: Record<string, 
   return {
     accept: "application/json",
     ...(apiKey ? { "open-sandbox-api-key": apiKey } : {}),
-    ...(extra ?? {}),
+    ...extra,
   };
 }
 
@@ -29,10 +29,7 @@ export async function fetchOpenSandboxJson<T>(
   return (await response.json()) as T;
 }
 
-export async function fetchOpenSandbox(
-  input: RequestInfo | URL,
-  init?: RequestInit,
-) {
+export async function fetchOpenSandbox(input: RequestInfo | URL, init?: RequestInit) {
   const response = await fetch(input, init);
   if (!response.ok) {
     const body = await response.text().catch(() => "");

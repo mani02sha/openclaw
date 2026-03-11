@@ -52,14 +52,13 @@ export async function getOpenSandboxFileInfo(params: {
 }) {
   const url = new URL(`${params.execdBaseUrl}/files/info`);
   url.searchParams.append("path", params.filePath);
-  return await fetchOpenSandboxJson<Record<string, { size?: number; modifiedAt?: string; mode?: number }>>(
-    url,
-    {
-      method: "GET",
-      headers: buildOpenSandboxHeaders(params.apiKey),
-      signal: params.signal,
-    },
-  );
+  return await fetchOpenSandboxJson<
+    Record<string, { size?: number; modifiedAt?: string; mode?: number }>
+  >(url, {
+    method: "GET",
+    headers: buildOpenSandboxHeaders(params.apiKey),
+    signal: params.signal,
+  });
 }
 
 export async function createOpenSandboxDirectories(params: {

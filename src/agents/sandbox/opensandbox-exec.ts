@@ -29,16 +29,11 @@ export async function readOpenSandboxCommandStatus(params: {
   });
 }
 
-function parseSseChunk(
-  chunk: string,
-  onEvent: (event: Record<string, unknown>) => void,
-) {
+function parseSseChunk(chunk: string, onEvent: (event: Record<string, unknown>) => void) {
   const frames = chunk.split("\n\n");
   const remainder = frames.pop() ?? "";
   for (const frame of frames) {
-    const line = frame
-      .split(/\r?\n/)
-      .find((item) => item.startsWith("data:"));
+    const line = frame.split(/\r?\n/).find((item) => item.startsWith("data:"));
     if (!line) {
       continue;
     }
@@ -147,7 +142,9 @@ export async function readOpenSandboxCommandLogs(params: {
   apiKey?: string;
   cursor?: number;
 }) {
-  const url = new URL(`${params.execdBaseUrl}/command/${encodeURIComponent(params.commandId)}/logs`);
+  const url = new URL(
+    `${params.execdBaseUrl}/command/${encodeURIComponent(params.commandId)}/logs`,
+  );
   if (typeof params.cursor === "number") {
     url.searchParams.set("cursor", String(params.cursor));
   }

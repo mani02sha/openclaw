@@ -48,7 +48,9 @@ describe("opensandbox runtime", () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     resetOpenSandboxRuntimesForTests();
-    await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+    await Promise.all(
+      tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
+    );
   });
 
   it("creates an opensandbox runtime, syncs workspace contents, and reuses healthy cache entries", async () => {
@@ -59,7 +61,8 @@ describe("opensandbox runtime", () => {
 
     const requests: FetchRecord[] = [];
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const method = init?.method ?? "GET";
       const record: FetchRecord = {
         input: url,
@@ -82,7 +85,10 @@ describe("opensandbox runtime", () => {
       if (url === "http://opensandbox.test/v1/sandboxes" && method === "POST") {
         return Response.json({ id: "sbx-test" });
       }
-      if (url === "http://opensandbox.test/v1/sandboxes/sbx-test/endpoints/44772" && method === "GET") {
+      if (
+        url === "http://opensandbox.test/v1/sandboxes/sbx-test/endpoints/44772" &&
+        method === "GET"
+      ) {
         return Response.json({ endpoint: "opensandbox.test" });
       }
       if (url === "http://opensandbox.test/v1/sandboxes/sbx-test" && method === "GET") {
@@ -130,7 +136,8 @@ describe("opensandbox runtime", () => {
     });
 
     const createCalls = requests.filter(
-      (request) => request.input === "http://opensandbox.test/v1/sandboxes" && request.method === "POST",
+      (request) =>
+        request.input === "http://opensandbox.test/v1/sandboxes" && request.method === "POST",
     );
     const uploadBodies = requests
       .filter((request) => request.input === "http://opensandbox.test/files/upload")
@@ -144,19 +151,23 @@ describe("opensandbox runtime", () => {
     expect(reused).toBe(runtime);
     expect(createCalls).toHaveLength(1);
     expect(directoryBodies.some((body) => body.includes("/workspace/nested"))).toBe(true);
-    expect(uploadBodies.some((body) => body.includes('"path":"/workspace/root.txt"') && body.includes("root-data"))).toBe(
-      true,
-    );
     expect(
       uploadBodies.some(
-        (body) => body.includes('"path":"/workspace/nested/child.txt"') && body.includes("child-data"),
+        (body) => body.includes('"path":"/workspace/root.txt"') && body.includes("root-data"),
+      ),
+    ).toBe(true);
+    expect(
+      uploadBodies.some(
+        (body) =>
+          body.includes('"path":"/workspace/nested/child.txt"') && body.includes("child-data"),
       ),
     ).toBe(true);
   });
 
   it("parses streamed command output and exit status", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const method = init?.method ?? "GET";
       if (url === "http://opensandbox.test/command" && method === "POST") {
         return sseResponse([

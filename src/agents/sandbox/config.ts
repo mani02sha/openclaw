@@ -165,13 +165,10 @@ function resolveOpenSandboxConfig(params: {
       params.globalOpenSandbox?.readyTimeoutSeconds ??
       DEFAULT_OPENSANDBOX_READY_TIMEOUT_SECONDS,
     resourceLimits:
-      params.agentOpenSandbox?.resourceLimits ??
-      params.globalOpenSandbox?.resourceLimits ??
-      {},
+      params.agentOpenSandbox?.resourceLimits ?? params.globalOpenSandbox?.resourceLimits ?? {},
     env: params.agentOpenSandbox?.env ?? params.globalOpenSandbox?.env ?? {},
     metadata: params.agentOpenSandbox?.metadata ?? params.globalOpenSandbox?.metadata ?? {},
-    extensions:
-      params.agentOpenSandbox?.extensions ?? params.globalOpenSandbox?.extensions ?? {},
+    extensions: params.agentOpenSandbox?.extensions ?? params.globalOpenSandbox?.extensions ?? {},
     execdPort:
       params.agentOpenSandbox?.execdPort ??
       params.globalOpenSandbox?.execdPort ??
@@ -187,7 +184,8 @@ export function resolveSandboxBrowserConfig(params: {
   const agentBrowser = params.scope === "shared" ? undefined : params.agentBrowser;
   const globalBrowser = params.globalBrowser;
   const binds = [...(globalBrowser?.binds ?? []), ...(agentBrowser?.binds ?? [])];
-  // Treat `binds: []` as an explicit override, so it can disable `docker.binds` for the browser container.
+  // Treat `binds: []` as an explicit override, so it can disable
+  // `docker.binds` for the browser container.
   const bindsConfigured = globalBrowser?.binds !== undefined || agentBrowser?.binds !== undefined;
   return {
     enabled: agentBrowser?.enabled ?? globalBrowser?.enabled ?? false,
@@ -303,12 +301,13 @@ function validateResolvedSandboxConfig(params: {
   }
   if (params.workspaceAccess !== "none") {
     throw new Error(
-      `sandbox.backend=opensandbox currently supports only workspaceAccess=none (got ${params.workspaceAccess}).`,
+      [
+        "sandbox.backend=opensandbox currently supports only",
+        `workspaceAccess=none (got ${params.workspaceAccess}).`,
+      ].join(" "),
     );
   }
   if (params.browserEnabled) {
-    throw new Error(
-      "sandbox.browser.enabled is not supported when sandbox.backend=opensandbox.",
-    );
+    throw new Error("sandbox.browser.enabled is not supported when sandbox.backend=opensandbox.");
   }
 }

@@ -23,7 +23,9 @@ async function makeTempWorkspace() {
 describe("resolveSandboxContext (opensandbox)", () => {
   afterEach(async () => {
     opensandboxMocks.ensureOpenSandboxRuntime.mockReset();
-    await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+    await Promise.all(
+      tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
+    );
   });
 
   it("returns an opensandbox-backed sandbox context", async () => {

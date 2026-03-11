@@ -154,9 +154,11 @@ export const SandboxDockerSchema = z
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
             path: ["binds", i],
-            message:
-              `Sandbox security: bind mount "${bind}" uses a non-absolute source path "${source}". ` +
+            message: [
+              `Sandbox security: bind mount "${bind}" uses a non-absolute source path ` +
+                `"${source}".`,
               "Only absolute POSIX paths are supported for sandbox binds.",
+            ].join(" "),
           });
         }
       }
@@ -179,7 +181,10 @@ export const SandboxDockerSchema = z
         path: ["network"],
         message:
           'Sandbox security: network mode "container:*" is blocked by default. ' +
-          "Use a custom bridge network, or set dangerouslyAllowContainerNamespaceJoin=true only when you fully trust this runtime.",
+          [
+            "Use a custom bridge network, or set",
+            "dangerouslyAllowContainerNamespaceJoin=true only when you fully trust this runtime.",
+          ].join(" "),
       });
     }
     if (data.seccompProfile?.trim().toLowerCase() === "unconfined") {
@@ -225,8 +230,10 @@ export const SandboxBrowserSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["network"],
-        message:
-          'Sandbox security: browser network mode "host" is blocked. Use "bridge" or a custom bridge network instead.',
+        message: [
+          'Sandbox security: browser network mode "host" is blocked.',
+          'Use "bridge" or a custom bridge network instead.',
+        ].join(" "),
       });
     }
   })
@@ -271,8 +278,10 @@ export const ToolPolicySchema = ToolPolicyBaseSchema.superRefine((value, ctx) =>
   if (value.allow && value.allow.length > 0 && value.alsoAllow && value.alsoAllow.length > 0) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      message:
-        "tools policy cannot set both allow and alsoAllow in the same scope (merge alsoAllow into allow, or remove allow and use profile + alsoAllow)",
+      message: [
+        "tools policy cannot set both allow and alsoAllow in the same scope",
+        "(merge alsoAllow into allow, or remove allow and use profile + alsoAllow)",
+      ].join(" "),
     });
   }
 }).optional();
@@ -391,7 +400,10 @@ export const ToolPolicyWithProfileSchema = z
     addAllowAlsoAllowConflictIssue(
       value,
       ctx,
-      "tools.byProvider policy cannot set both allow and alsoAllow in the same scope (merge alsoAllow into allow, or remove allow and use profile + alsoAllow)",
+      [
+        "tools.byProvider policy cannot set both allow and alsoAllow in the same scope",
+        "(merge alsoAllow into allow, or remove allow and use profile + alsoAllow)",
+      ].join(" "),
     );
   });
 
@@ -524,15 +536,17 @@ export const AgentSandboxSchema = z
         path: ["browser", "network"],
         message:
           'Sandbox security: browser network mode "container:*" is blocked by default. ' +
-          "Set sandbox.docker.dangerouslyAllowContainerNamespaceJoin=true only when you fully trust this runtime.",
+          [
+            "Set sandbox.docker.dangerouslyAllowContainerNamespaceJoin=true only when",
+            "you fully trust this runtime.",
+          ].join(" "),
       });
     }
     if (data.backend === "opensandbox" && data.workspaceAccess && data.workspaceAccess !== "none") {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["workspaceAccess"],
-        message:
-          "sandbox.backend=opensandbox currently supports only workspaceAccess=none.",
+        message: "sandbox.backend=opensandbox currently supports only workspaceAccess=none.",
       });
     }
     if (data.backend === "opensandbox" && data.browser?.enabled) {
@@ -578,7 +592,10 @@ export const AgentToolsSchema = z
     addAllowAlsoAllowConflictIssue(
       value,
       ctx,
-      "agent tools cannot set both allow and alsoAllow in the same scope (merge alsoAllow into allow, or remove allow and use profile + alsoAllow)",
+      [
+        "agent tools cannot set both allow and alsoAllow in the same scope",
+        "(merge alsoAllow into allow, or remove allow and use profile + alsoAllow)",
+      ].join(" "),
     );
   })
   .optional();
@@ -874,7 +891,10 @@ export const ToolsSchema = z
     addAllowAlsoAllowConflictIssue(
       value,
       ctx,
-      "tools cannot set both allow and alsoAllow in the same scope (merge alsoAllow into allow, or remove allow and use profile + alsoAllow)",
+      [
+        "tools cannot set both allow and alsoAllow in the same scope",
+        "(merge alsoAllow into allow, or remove allow and use profile + alsoAllow)",
+      ].join(" "),
     );
   })
   .optional();

@@ -1,6 +1,6 @@
+import type { SandboxBackend, SandboxOpenSandboxSettings } from "../../config/types.sandbox.js";
 import type { SandboxFsBridge } from "./fs-bridge.js";
 import type { SandboxDockerConfig } from "./types.docker.js";
-import type { SandboxBackend, SandboxOpenSandboxSettings } from "../../config/types.sandbox.js";
 
 export type { SandboxDockerConfig } from "./types.docker.js";
 

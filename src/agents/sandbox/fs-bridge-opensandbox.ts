@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { SandboxFsBridge, SandboxFsStat, SandboxResolvedPath } from "./fs-bridge.js";
 import {
   createOpenSandboxDirectories,
   deleteOpenSandboxDirectories,
@@ -8,11 +9,6 @@ import {
   readOpenSandboxFile,
   writeOpenSandboxFile,
 } from "./opensandbox.js";
-import type {
-  SandboxFsBridge,
-  SandboxFsStat,
-  SandboxResolvedPath,
-} from "./fs-bridge.js";
 import type { SandboxContext, SandboxWorkspaceAccess } from "./types.js";
 
 export class OpenSandboxFsBridgeImpl implements SandboxFsBridge {
@@ -187,7 +183,10 @@ export class OpenSandboxFsBridgeImpl implements SandboxFsBridge {
       throw new Error(`Sandbox path escapes workspace root: ${params.filePath}`);
     }
     const containerPath = relativePath
-      ? path.posix.join(this.sandbox.containerWorkdir, relativePath.split(path.sep).join(path.posix.sep))
+      ? path.posix.join(
+          this.sandbox.containerWorkdir,
+          relativePath.split(path.sep).join(path.posix.sep),
+        )
       : this.sandbox.containerWorkdir;
     return {
       hostPath,

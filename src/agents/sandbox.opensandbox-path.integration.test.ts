@@ -3,8 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runExecProcess } from "./bash-tools.exec-runtime.js";
-import { createSandboxFsBridge } from "./sandbox/fs-bridge.js";
 import { resolveSandboxContext } from "./sandbox/context.js";
+import { createSandboxFsBridge } from "./sandbox/fs-bridge.js";
 import { resetOpenSandboxRuntimesForTests } from "./sandbox/opensandbox.js";
 
 type RemoteEntry =
@@ -30,7 +30,9 @@ async function readFormDataUpload(body: FormData) {
     metadataText: metadata instanceof Blob ? await metadata.text() : "",
     fileText: file instanceof Blob ? await file.text() : "",
     fileBuffer:
-      file instanceof Blob ? Buffer.from(new Uint8Array(await file.arrayBuffer())) : Buffer.alloc(0),
+      file instanceof Blob
+        ? Buffer.from(new Uint8Array(await file.arrayBuffer()))
+        : Buffer.alloc(0),
   };
 }
 
@@ -59,7 +61,9 @@ describe("opensandbox integration path", () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     resetOpenSandboxRuntimesForTests();
-    await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+    await Promise.all(
+      tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })),
+    );
   });
 
   it("connects sandbox context, fs bridge, and exec runtime through the opensandbox backend", async () => {
@@ -72,13 +76,17 @@ describe("opensandbox integration path", () => {
     const commandBodies: string[] = [];
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const method = init?.method ?? "GET";
 
       if (url === "http://opensandbox.test/v1/sandboxes" && method === "POST") {
         return Response.json({ id: "sbx-test" });
       }
-      if (url === "http://opensandbox.test/v1/sandboxes/sbx-test/endpoints/44772" && method === "GET") {
+      if (
+        url === "http://opensandbox.test/v1/sandboxes/sbx-test/endpoints/44772" &&
+        method === "GET"
+      ) {
         return Response.json({ endpoint: "opensandbox.test" });
       }
       if (url === "http://opensandbox.test/v1/sandboxes/sbx-test" && method === "GET") {
@@ -88,13 +96,20 @@ describe("opensandbox integration path", () => {
         return new Response("ok", { status: 200 });
       }
       if (url === "http://opensandbox.test/directories" && method === "POST") {
-        const payload = JSON.parse((init?.body as string | undefined) ?? "{}") as Record<string, unknown>;
+        const payload = JSON.parse((init?.body as string | undefined) ?? "{}") as Record<
+          string,
+          unknown
+        >;
         for (const dirPath of Object.keys(payload)) {
           remoteFs.set(dirPath, { type: "directory", modifiedAt: nowIso() });
         }
         return Response.json({});
       }
-      if (url === "http://opensandbox.test/files/upload" && method === "POST" && init?.body instanceof FormData) {
+      if (
+        url === "http://opensandbox.test/files/upload" &&
+        method === "POST" &&
+        init?.body instanceof FormData
+      ) {
         const upload = await readFormDataUpload(init.body);
         const metadata = JSON.parse(upload.metadataText) as { path: string };
         remoteFs.set(metadata.path, {
@@ -152,7 +167,7 @@ describe("opensandbox integration path", () => {
       if (url.startsWith("http://opensandbox.test/directories?") && method === "DELETE") {
         const requestUrl = new URL(url);
         const filePath = requestUrl.searchParams.get("path") ?? "";
-        for (const key of [...remoteFs.keys()]) {
+        for (const key of remoteFs.keys()) {
           if (key === filePath || key.startsWith(`${filePath}/`)) {
             remoteFs.delete(key);
           }

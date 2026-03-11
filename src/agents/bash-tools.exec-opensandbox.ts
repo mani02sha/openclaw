@@ -1,11 +1,8 @@
 import type { AgentToolResult } from "@mariozechner/pi-agent-core";
 import type { ProcessSession } from "./bash-process-registry.js";
 import { markExited } from "./bash-process-registry.js";
+import type { ExecProcessHandle, ExecProcessOutcome } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
-import type {
-  ExecProcessHandle,
-  ExecProcessOutcome,
-} from "./bash-tools.exec-runtime.js";
 import type { BashSandboxConfig } from "./bash-tools.shared.js";
 import {
   interruptOpenSandboxCommand,
@@ -15,7 +12,6 @@ import {
 
 export async function runOpenSandboxExecProcess(params: {
   startedAt: number;
-  command: string;
   execCommand: string;
   containerWorkdir?: string | null;
   sandbox: BashSandboxConfig;

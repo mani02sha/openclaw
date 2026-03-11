@@ -2,7 +2,6 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { OpenClawConfig } from "../../config/config.js";
 import { resolveConfiguredSecretInputString } from "../../gateway/resolve-configured-secret-input-string.js";
-import type { SandboxConfig } from "./types.js";
 import {
   buildOpenSandboxHeaders,
   buildOpenSandboxLifecycleBaseUrl,
@@ -10,6 +9,7 @@ import {
   OPEN_SANDBOX_HEALTH_PATH,
 } from "./opensandbox-client.js";
 import { createOpenSandboxDirectories, writeOpenSandboxFile } from "./opensandbox-fs.js";
+import type { SandboxConfig } from "./types.js";
 
 const DEFAULT_ENTRYPOINT = ["tail", "-f", "/dev/null"];
 
@@ -75,7 +75,10 @@ async function waitForSandboxReady(params: {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error(
-    `Timed out waiting for OpenSandbox ${params.sandboxId} to become ready (last state: ${lastState}).`,
+    [
+      `Timed out waiting for OpenSandbox ${params.sandboxId} to become ready`,
+      `(last state: ${lastState}).`,
+    ].join(" "),
   );
 }
 
@@ -87,7 +90,9 @@ async function getSandboxEndpoint(params: {
   execdPort: number;
 }) {
   const endpoint = await fetchOpenSandboxJson<OpenSandboxEndpointResponse>(
-    `${params.lifecycleBaseUrl}/sandboxes/${encodeURIComponent(params.sandboxId)}/endpoints/${params.execdPort}`,
+    `${params.lifecycleBaseUrl}/sandboxes/${encodeURIComponent(params.sandboxId)}/endpoints/${
+      params.execdPort
+    }`,
     {
       method: "GET",
       headers: buildOpenSandboxHeaders(params.apiKey),
@@ -100,10 +105,7 @@ async function getSandboxEndpoint(params: {
   return `${params.protocol}://${raw}`;
 }
 
-async function resolveApiKey(params: {
-  config?: OpenClawConfig;
-  sandboxConfig: SandboxConfig;
-}) {
+async function resolveApiKey(params: { config?: OpenClawConfig; sandboxConfig: SandboxConfig }) {
   if (!params.config || !params.sandboxConfig.opensandbox.apiKey) {
     return undefined;
   }
@@ -172,22 +174,25 @@ async function createRuntime(params: {
     openclaw_scope_key: params.scopeKey,
     openclaw_session_key: params.sessionKey,
   };
-  const created = await fetchOpenSandboxJson<OpenSandboxCreateResponse>(`${lifecycleBaseUrl}/sandboxes`, {
-    method: "POST",
-    headers: buildOpenSandboxHeaders(apiKey, { "content-type": "application/json" }),
-    body: JSON.stringify({
-      image: { uri: params.cfg.opensandbox.image },
-      entrypoint: DEFAULT_ENTRYPOINT,
-      timeout: params.cfg.opensandbox.timeoutSeconds,
-      resourceLimits: params.cfg.opensandbox.resourceLimits,
-      env: {
-        ...params.cfg.opensandbox.env,
-        HOME: params.cfg.opensandbox.workdir,
-      },
-      metadata,
-      extensions: params.cfg.opensandbox.extensions,
-    }),
-  });
+  const created = await fetchOpenSandboxJson<OpenSandboxCreateResponse>(
+    `${lifecycleBaseUrl}/sandboxes`,
+    {
+      method: "POST",
+      headers: buildOpenSandboxHeaders(apiKey, { "content-type": "application/json" }),
+      body: JSON.stringify({
+        image: { uri: params.cfg.opensandbox.image },
+        entrypoint: DEFAULT_ENTRYPOINT,
+        timeout: params.cfg.opensandbox.timeoutSeconds,
+        resourceLimits: params.cfg.opensandbox.resourceLimits,
+        env: {
+          ...params.cfg.opensandbox.env,
+          HOME: params.cfg.opensandbox.workdir,
+        },
+        metadata,
+        extensions: params.cfg.opensandbox.extensions,
+      }),
+    },
+  );
   const sandboxId = created.id?.trim();
   if (!sandboxId) {
     throw new Error("OpenSandbox createSandbox returned an empty sandbox id.");
