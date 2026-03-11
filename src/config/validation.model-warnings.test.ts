@@ -59,6 +59,34 @@ describe("collectModelConfigWarnings", () => {
     expect(collectModelConfigWarnings(cfg, CATALOG)).toEqual([]);
   });
 
+  it("does not warn when agents.defaults.model.primary uses a configured alias", () => {
+    const cfg = makeConfig({
+      agents: {
+        defaults: {
+          model: { primary: "fast" },
+          models: {
+            "anthropic/claude-sonnet-4-6": { alias: "fast" },
+          },
+        },
+      },
+    });
+    expect(collectModelConfigWarnings(cfg, CATALOG)).toEqual([]);
+  });
+
+  it("does not warn when agents.list model.primary uses a configured alias", () => {
+    const cfg = makeConfig({
+      agents: {
+        defaults: {
+          models: {
+            "anthropic/claude-sonnet-4-6": { alias: "fast" },
+          },
+        },
+        list: [{ id: "test-agent", model: { primary: "fast" } }],
+      },
+    });
+    expect(collectModelConfigWarnings(cfg, CATALOG)).toEqual([]);
+  });
+
   it("still warns when the catalog is empty (cannot validate)", () => {
     const cfg = makeConfig({
       agents: { defaults: { model: { primary: "anthropic/claude-sonnet-4-6" } } },

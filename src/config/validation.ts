@@ -2,7 +2,11 @@ import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { DEFAULT_PROVIDER } from "../agents/defaults.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
-import { modelKey, resolveModelRefFromString } from "../agents/model-selection.js";
+import {
+  buildModelAliasIndex,
+  modelKey,
+  resolveModelRefFromString,
+} from "../agents/model-selection.js";
 import { CHANNEL_IDS, normalizeChatChannelId } from "../channels/registry.js";
 import {
   normalizePluginsConfig,
@@ -617,9 +621,13 @@ export function collectModelConfigWarnings(
 ): ConfigValidationIssue[] {
   const warnings: ConfigValidationIssue[] = [];
   const defaultProvider = DEFAULT_PROVIDER;
+  const aliasIndex = buildModelAliasIndex({
+    cfg: config,
+    defaultProvider,
+  });
 
   const checkModelRef = (raw: string, configPath: string) => {
-    const resolved = resolveModelRefFromString({ raw, defaultProvider });
+    const resolved = resolveModelRefFromString({ raw, defaultProvider, aliasIndex });
     if (!resolved) {
       return;
     }
