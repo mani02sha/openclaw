@@ -9,6 +9,7 @@ import {
   normalizeOptionalSecretInput,
   normalizeSecretInput,
 } from "../utils/normalize-secret-input.js";
+import { resolveVertexProjectVarName } from "./anthropic-vertex-auth.js";
 import {
   type AuthProfileStore,
   ensureAuthProfileStore,
@@ -179,13 +180,7 @@ export function resolveAwsSdkEnvVarName(env: NodeJS.ProcessEnv = process.env): s
 
 function resolveGcpAdcAuthInfo(): ResolvedProviderAuth {
   const applied = new Set(getShellEnvAppliedKeys());
-  const projectVar = process.env.ANTHROPIC_VERTEX_PROJECT_ID?.trim()
-    ? "ANTHROPIC_VERTEX_PROJECT_ID"
-    : process.env.GOOGLE_CLOUD_PROJECT?.trim()
-      ? "GOOGLE_CLOUD_PROJECT"
-      : process.env.GCLOUD_PROJECT?.trim()
-        ? "GCLOUD_PROJECT"
-        : undefined;
+  const projectVar = resolveVertexProjectVarName();
   return {
     apiKey: projectVar ?? "GCP_ADC",
     mode: "gcp-adc",

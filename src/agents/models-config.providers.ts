@@ -59,6 +59,7 @@ export {
 import {
   hasGcpAdcCredentials,
   resolveVertexProjectId,
+  resolveVertexProjectVarName,
   resolveVertexRegion,
 } from "./anthropic-vertex-auth.js";
 import {
@@ -401,15 +402,11 @@ export function normalizeProviders(params: {
         mutated = true;
         normalizedProvider = { ...normalizedProvider, apiKey };
       } else if (authMode === "gcp-adc") {
-        const projectVar = env.ANTHROPIC_VERTEX_PROJECT_ID?.trim()
-          ? "ANTHROPIC_VERTEX_PROJECT_ID"
-          : env.GOOGLE_CLOUD_PROJECT?.trim()
-            ? "GOOGLE_CLOUD_PROJECT"
-            : env.GCLOUD_PROJECT?.trim()
-              ? "GCLOUD_PROJECT"
-              : "GCP_ADC";
         mutated = true;
-        normalizedProvider = { ...normalizedProvider, apiKey: projectVar };
+        normalizedProvider = {
+          ...normalizedProvider,
+          apiKey: resolveVertexProjectVarName(env) ?? "GCP_ADC",
+        };
       } else {
         const fromEnv = resolveEnvApiKeyVarName(normalizedKey, env);
         const apiKey = fromEnv ?? profileApiKey?.apiKey;
@@ -846,17 +843,12 @@ export function resolveImplicitAnthropicVertexProvider(params: {
   }
 
   const region = resolveVertexRegion(env);
-  const projectVar = env.ANTHROPIC_VERTEX_PROJECT_ID?.trim()
-    ? "ANTHROPIC_VERTEX_PROJECT_ID"
-    : env.GOOGLE_CLOUD_PROJECT?.trim()
-      ? "GOOGLE_CLOUD_PROJECT"
-      : "GCLOUD_PROJECT";
 
   return {
     baseUrl: `https://${region}-aiplatform.googleapis.com`,
     api: "anthropic-messages",
     auth: "gcp-adc",
-    apiKey: projectVar,
+    apiKey: resolveVertexProjectVarName(env) ?? "GCLOUD_PROJECT",
     models: [
       {
         id: "claude-opus-4-6@20250514",

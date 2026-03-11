@@ -124,6 +124,25 @@ async function refreshAccessToken(env: NodeJS.ProcessEnv): Promise<string> {
 }
 
 /**
+ * Resolve the name of the environment variable holding the GCP project ID.
+ * Returns undefined when none of the known variables are set.
+ */
+export function resolveVertexProjectVarName(
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  if (env.ANTHROPIC_VERTEX_PROJECT_ID?.trim()) {
+    return "ANTHROPIC_VERTEX_PROJECT_ID";
+  }
+  if (env.GOOGLE_CLOUD_PROJECT?.trim()) {
+    return "GOOGLE_CLOUD_PROJECT";
+  }
+  if (env.GCLOUD_PROJECT?.trim()) {
+    return "GCLOUD_PROJECT";
+  }
+  return undefined;
+}
+
+/**
  * Resolve the GCP project ID from environment or ADC credentials.
  */
 export function resolveVertexProjectId(env: NodeJS.ProcessEnv = process.env): string | undefined {
