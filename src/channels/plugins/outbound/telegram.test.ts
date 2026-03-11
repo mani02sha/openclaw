@@ -32,6 +32,32 @@ describe("telegramOutbound", () => {
     expect(result).toEqual({ channel: "telegram", messageId: "tg-text-1", chatId: "123" });
   });
 
+  it("drops non-numeric reply ids for sendText", async () => {
+    const sendTelegram = vi.fn().mockResolvedValue({ messageId: "tg-text-3", chatId: "123" });
+    const sendText = telegramOutbound.sendText;
+    expect(sendText).toBeDefined();
+
+    await sendText!({
+      cfg: {},
+      to: "123",
+      text: "<b>hello</b>",
+      replyToId: "2e8b4b8b-7f8c-4f7f-8db1-1186f1f9fbcc",
+      threadId: "55",
+      deps: { sendTelegram },
+    });
+
+    expect(sendTelegram).toHaveBeenCalledWith(
+      "123",
+      "<b>hello</b>",
+      expect.objectContaining({
+        textMode: "html",
+        verbose: false,
+        messageThreadId: 55,
+      }),
+    );
+    expect(sendTelegram.mock.calls[0]?.[2]?.replyToMessageId).toBeUndefined();
+  });
+
   it("parses scoped DM thread ids for sendText", async () => {
     const sendTelegram = vi.fn().mockResolvedValue({ messageId: "tg-text-2", chatId: "12345" });
     const sendText = telegramOutbound.sendText;
