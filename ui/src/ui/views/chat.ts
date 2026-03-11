@@ -81,6 +81,10 @@ export type ChatProps = {
   onCloseSidebar?: () => void;
   onSplitRatioChange?: (ratio: number) => void;
   onChatScroll?: (event: Event) => void;
+  // Pagination
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
 };
 
 const COMPACTION_TOAST_DURATION_MS = 5000;
@@ -270,6 +274,22 @@ export function renderChat(props: ChatProps) {
         props.loading
           ? html`
               <div class="muted">Loading chat…</div>
+            `
+          : nothing
+      }
+      ${
+        !props.loading && props.hasMore && props.onLoadMore
+          ? html`
+              <div class="chat-load-more">
+                <button
+                  class="btn chat-load-more__btn"
+                  type="button"
+                  ?disabled=${props.loadingMore}
+                  @click=${props.onLoadMore}
+                >
+                  ${props.loadingMore ? "Loading…" : "Load earlier messages"}
+                </button>
+              </div>
             `
           : nothing
       }
@@ -480,7 +500,7 @@ export function renderChat(props: ChatProps) {
   `;
 }
 
-const CHAT_HISTORY_RENDER_LIMIT = 200;
+const CHAT_HISTORY_RENDER_LIMIT = 50;
 
 function groupMessages(items: ChatItem[]): Array<ChatItem | MessageGroup> {
   const result: Array<ChatItem | MessageGroup> = [];
