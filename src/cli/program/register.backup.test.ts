@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const backupCreateCommand = vi.fn();
 const backupVerifyCommand = vi.fn();
+const callGatewayFromCli = vi.fn();
 
 const runtime = {
   log: vi.fn(),
@@ -22,6 +23,11 @@ vi.mock("../../runtime.js", () => ({
   defaultRuntime: runtime,
 }));
 
+vi.mock("../gateway-rpc.js", () => ({
+  addGatewayClientOptions: (cmd: Command) => cmd,
+  callGatewayFromCli: (...args: unknown[]) => callGatewayFromCli(...args),
+}));
+
 let registerBackupCommand: typeof import("./register.backup.js").registerBackupCommand;
 
 beforeAll(async () => {
@@ -39,6 +45,7 @@ describe("registerBackupCommand", () => {
     vi.clearAllMocks();
     backupCreateCommand.mockResolvedValue(undefined);
     backupVerifyCommand.mockResolvedValue(undefined);
+    callGatewayFromCli.mockResolvedValue({});
   });
 
   it("runs backup create with forwarded options", async () => {
@@ -99,6 +106,270 @@ describe("registerBackupCommand", () => {
         archive: "/tmp/openclaw-backup.tar.gz",
         json: true,
       }),
+    );
+  });
+
+  it("creates scheduled backup jobs through cron.add", async () => {
+    await runCli(["backup", "schedule", "add", "--every", "24h", "--verify"]);
+
+    expect(callGatewayFromCli).toHaveBeenCalledWith(
+      "cron.add",
+      expect.objectContaining({
+        every: "24h",
+        verify: true,
+      }),
+      expect.objectContaining({
+        name: "Scheduled backup",
+        sessionTarget: "main",
+        wakeMode: "now",
+        schedule: {
+          kind: "every",
+          everyMs: 86_400_000,
+        },
+        payload: expect.objectContaining({
+          kind: "backupCreate",
+          output: "~/Backups/",
+          verify: true,
+          includeWorkspace: true,
+        }),
+      }),
+    );
+  });
+
+  it("defaults scheduled backups to every 24h when no schedule flag is provided", async () => {
+    await runCli(["backup", "schedule", "add"]);
+
+    expect(callGatewayFromCli).toHaveBeenCalledWith(
+      "cron.add",
+      expect.any(Object),
+      expect.objectContaining({
+        schedule: {
+          kind: "every",
+          everyMs: 86_400_000,
+        },
+      }),
+    );
+  });
+
+  it("rejects explicitly empty schedule flags instead of defaulting to daily backups", async () => {
+    await runCli(["backup", "schedule", "add", "--every", ""]);
+
+    expect(runtime.error).toHaveBeenCalledWith(
+      expect.stringContaining("Invalid --every; value cannot be empty"),
+    );
+    expect(callGatewayFromCli).not.toHaveBeenCalledWith(
+      "cron.add",
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("lists only scheduled backup jobs", async () => {
+    callGatewayFromCli.mockResolvedValueOnce({
+      jobs: [
+        {
+          id: "backup-job",
+          name: "Scheduled backup",
+          enabled: true,
+          createdAtMs: Date.now(),
+          updatedAtMs: Date.now(),
+          schedule: { kind: "every", everyMs: 60_000 },
+          sessionTarget: "main",
+          wakeMode: "now",
+          payload: { kind: "backupCreate" },
+          state: {},
+        },
+        {
+          id: "non-backup-job",
+          name: "Other job",
+          enabled: true,
+          createdAtMs: Date.now(),
+          updatedAtMs: Date.now(),
+          schedule: { kind: "every", everyMs: 60_000 },
+          sessionTarget: "main",
+          wakeMode: "now",
+          payload: { kind: "systemEvent", text: "tick" },
+          state: {},
+        },
+      ],
+    });
+
+    await runCli(["backup", "schedule", "list", "--json"]);
+
+    expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining('"id": "backup-job"'));
+    expect(runtime.log).not.toHaveBeenCalledWith(expect.stringContaining('"id": "non-backup-job"'));
+  });
+
+  it("lists scheduled backup jobs across paginated cron.list results", async () => {
+    const baseJob = {
+      name: "Scheduled backup",
+      enabled: true,
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+      schedule: { kind: "every" as const, everyMs: 60_000 },
+      sessionTarget: "main" as const,
+      wakeMode: "now" as const,
+      state: {},
+    };
+
+    callGatewayFromCli
+      .mockResolvedValueOnce({
+        jobs: [
+          {
+            ...baseJob,
+            id: "non-backup-job-page-1",
+            payload: { kind: "systemEvent" as const, text: "tick" },
+          },
+        ],
+        hasMore: true,
+        nextOffset: 200,
+      })
+      .mockResolvedValueOnce({
+        jobs: [{ ...baseJob, id: "backup-job-page-2", payload: { kind: "backupCreate" as const } }],
+        hasMore: false,
+        nextOffset: null,
+      });
+
+    await runCli(["backup", "schedule", "list", "--json"]);
+
+    expect(callGatewayFromCli).toHaveBeenNthCalledWith(
+      1,
+      "cron.list",
+      expect.any(Object),
+      expect.objectContaining({ includeDisabled: true, offset: 0, limit: 200 }),
+    );
+    expect(callGatewayFromCli).toHaveBeenNthCalledWith(
+      2,
+      "cron.list",
+      expect.any(Object),
+      expect.objectContaining({ includeDisabled: true, offset: 200, limit: 200 }),
+    );
+    expect(runtime.log).toHaveBeenCalledWith(expect.stringContaining('"id": "backup-job-page-2"'));
+  });
+
+  it("prints no scheduled backups only after exhausting paginated cron.list", async () => {
+    const nonBackupJob = {
+      id: "non-backup-job",
+      name: "Other job",
+      enabled: true,
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+      schedule: { kind: "every" as const, everyMs: 60_000 },
+      sessionTarget: "main" as const,
+      wakeMode: "now" as const,
+      payload: { kind: "systemEvent" as const, text: "tick" },
+      state: {},
+    };
+
+    callGatewayFromCli
+      .mockResolvedValueOnce({
+        jobs: [nonBackupJob],
+        hasMore: true,
+        nextOffset: 200,
+      })
+      .mockResolvedValueOnce({
+        jobs: [nonBackupJob],
+        hasMore: false,
+        nextOffset: null,
+      });
+
+    await runCli(["backup", "schedule", "list"]);
+
+    expect(callGatewayFromCli).toHaveBeenNthCalledWith(
+      1,
+      "cron.list",
+      expect.any(Object),
+      expect.objectContaining({ includeDisabled: true, offset: 0, limit: 200 }),
+    );
+    expect(callGatewayFromCli).toHaveBeenNthCalledWith(
+      2,
+      "cron.list",
+      expect.any(Object),
+      expect.objectContaining({ includeDisabled: true, offset: 200, limit: 200 }),
+    );
+    expect(runtime.log).toHaveBeenCalledWith("No scheduled backups.");
+  });
+
+  it("removes scheduled backup jobs found on a later cron.list page", async () => {
+    const baseJob = {
+      name: "Scheduled backup",
+      enabled: true,
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+      schedule: { kind: "every" as const, everyMs: 60_000 },
+      sessionTarget: "main" as const,
+      wakeMode: "now" as const,
+      state: {},
+    };
+
+    callGatewayFromCli
+      .mockResolvedValueOnce({
+        jobs: [{ ...baseJob, id: "backup-job-page-1", payload: { kind: "backupCreate" as const } }],
+        hasMore: true,
+        nextOffset: 200,
+      })
+      .mockResolvedValueOnce({
+        jobs: [{ ...baseJob, id: "backup-job-page-2", payload: { kind: "backupCreate" as const } }],
+        hasMore: false,
+        nextOffset: null,
+      })
+      .mockResolvedValueOnce({ ok: true, removed: true });
+
+    await runCli(["backup", "schedule", "remove", "backup-job-page-2", "--json"]);
+
+    expect(callGatewayFromCli).toHaveBeenNthCalledWith(
+      1,
+      "cron.list",
+      expect.any(Object),
+      expect.objectContaining({ includeDisabled: true, offset: 0, limit: 200 }),
+    );
+    expect(callGatewayFromCli).toHaveBeenNthCalledWith(
+      2,
+      "cron.list",
+      expect.any(Object),
+      expect.objectContaining({ includeDisabled: true, offset: 200, limit: 200 }),
+    );
+    expect(callGatewayFromCli).toHaveBeenNthCalledWith(
+      3,
+      "cron.remove",
+      expect.any(Object),
+      expect.objectContaining({ id: "backup-job-page-2" }),
+    );
+  });
+
+  it("reports unknown scheduled backup id after exhausting paginated cron.list", async () => {
+    const baseJob = {
+      name: "Scheduled backup",
+      enabled: true,
+      createdAtMs: Date.now(),
+      updatedAtMs: Date.now(),
+      schedule: { kind: "every" as const, everyMs: 60_000 },
+      sessionTarget: "main" as const,
+      wakeMode: "now" as const,
+      state: {},
+    };
+
+    callGatewayFromCli
+      .mockResolvedValueOnce({
+        jobs: [{ ...baseJob, id: "backup-job-page-1", payload: { kind: "backupCreate" as const } }],
+        hasMore: true,
+        nextOffset: 200,
+      })
+      .mockResolvedValueOnce({
+        jobs: [{ ...baseJob, id: "backup-job-page-2", payload: { kind: "backupCreate" as const } }],
+        hasMore: false,
+        nextOffset: null,
+      });
+
+    await runCli(["backup", "schedule", "remove", "missing-job"]);
+
+    expect(runtime.error).toHaveBeenCalledWith(
+      expect.stringContaining("unknown scheduled backup id"),
+    );
+    expect(callGatewayFromCli).not.toHaveBeenCalledWith(
+      "cron.remove",
+      expect.anything(),
+      expect.anything(),
     );
   });
 });
