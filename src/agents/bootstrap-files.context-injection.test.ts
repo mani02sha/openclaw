@@ -71,6 +71,15 @@ describe("applyContextInjectionFilter", () => {
     expect(result).toEqual(heartbeatFiles);
   });
 
+  it("first-message-only mode drops follow-up context when AGENTS.md is absent", () => {
+    const result = applyContextInjectionFilter({
+      files: makeFakeFiles(["SOUL.md", "USER.md"]),
+      contextInjection: "first-message-only",
+      hasExistingAssistantMessages: true,
+    });
+    expect(result).toEqual([]);
+  });
+
   it("undefined mode (default) behaves like always", () => {
     const result = applyContextInjectionFilter({
       files,

@@ -121,7 +121,14 @@ export function applyContextInjectionFilter(params: {
   const mode = params.contextInjection ?? "always";
   if (mode === "first-message-only" && params.hasExistingAssistantMessages) {
     const agentsFiles = params.files.filter((file) => file.name === DEFAULT_AGENTS_FILENAME);
-    return agentsFiles.length > 0 ? agentsFiles : params.files;
+    if (agentsFiles.length > 0) {
+      return agentsFiles;
+    }
+    const heartbeatFiles = params.files.filter((file) => file.name === "HEARTBEAT.md");
+    if (heartbeatFiles.length > 0) {
+      return heartbeatFiles;
+    }
+    return [];
   }
   return params.files;
 }
