@@ -144,14 +144,9 @@ export async function resolveBootstrapFilesForRun(params: {
     contextMode: params.contextMode,
     runKind: params.runKind,
   });
-  const bootstrapFiles = applyContextInjectionFilter({
-    files: modeFiltered,
-    contextInjection: params.contextInjection,
-    hasExistingAssistantMessages: params.hasExistingAssistantMessages ?? false,
-  });
 
   const updated = await applyBootstrapHookOverrides({
-    files: bootstrapFiles,
+    files: modeFiltered,
     workspaceDir: params.workspaceDir,
     config: params.config,
     sessionKey: params.sessionKey,
@@ -177,7 +172,12 @@ export async function resolveBootstrapContextForRun(params: {
   contextFiles: EmbeddedContextFile[];
 }> {
   const bootstrapFiles = await resolveBootstrapFilesForRun(params);
-  const contextFiles = buildBootstrapContextFiles(bootstrapFiles, {
+  const injectedBootstrapFiles = applyContextInjectionFilter({
+    files: bootstrapFiles,
+    contextInjection: params.contextInjection,
+    hasExistingAssistantMessages: params.hasExistingAssistantMessages ?? false,
+  });
+  const contextFiles = buildBootstrapContextFiles(injectedBootstrapFiles, {
     maxChars: resolveBootstrapMaxChars(params.config),
     totalMaxChars: resolveBootstrapTotalMaxChars(params.config),
     warn: params.warn,
