@@ -428,7 +428,7 @@ export async function runCliAgent(params: {
         durationMs: Date.now() - started,
         systemPromptReport: output.systemPromptReport,
         agentMeta: {
-          sessionId: output.sessionId ?? params.cliSessionId ?? params.sessionId ?? "",
+          sessionId: output.sessionId ?? params.cliSessionId ?? "",
           provider: params.provider,
           model: modelId,
           usage: output.usage,
@@ -458,7 +458,7 @@ export async function runCliAgent(params: {
             durationMs: Date.now() - started,
             systemPromptReport: output.systemPromptReport,
             agentMeta: {
-              sessionId: output.sessionId ?? params.sessionId ?? "",
+              sessionId: output.sessionId ?? "",
               provider: params.provider,
               model: modelId,
               usage: output.usage,
