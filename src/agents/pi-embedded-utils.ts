@@ -2,7 +2,7 @@ import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import type { AssistantMessage } from "@mariozechner/pi-ai";
 import { extractTextFromChatContent } from "../shared/chat-content.js";
 import { stripReasoningTagsFromText } from "../shared/text/reasoning-tags.js";
-import { sanitizeUserFacingText } from "./pi-embedded-helpers.js";
+import { deriveErrorKind, sanitizeUserFacingText } from "./pi-embedded-helpers/errors.js";
 import { formatToolDetail, resolveToolDisplay } from "./tool-display.js";
 
 export function isAssistantMessage(msg: AgentMessage | undefined): msg is AssistantMessage {
@@ -243,10 +243,13 @@ export function extractAssistantText(msg: AssistantMessage): string {
       joinWith: "\n",
       normalizeText: (text) => text.trim(),
     }) ?? "";
-  // Only apply keyword-based error rewrites when the assistant message is actually an error.
-  // Otherwise normal prose that *mentions* errors (e.g. "context overflow") can get clobbered.
-  const errorContext = msg.stopReason === "error" || Boolean(msg.errorMessage?.trim());
-  return sanitizeUserFacingText(extracted, { errorContext });
+  // Only apply error rewrites for actual error turns. Some transcripts retain stale
+  // error metadata on later successful assistant messages.
+  const errorContext = msg.stopReason === "error";
+  const trimmedErrorMessage = msg.errorMessage?.trim();
+  const errorSource = errorContext ? trimmedErrorMessage || extracted.trim() : undefined;
+  const errorKind = errorSource ? deriveErrorKind(errorSource) : undefined;
+  return sanitizeUserFacingText(extracted, { errorContext, errorKind });
 }
 
 export function extractAssistantThinking(msg: AssistantMessage): string {
