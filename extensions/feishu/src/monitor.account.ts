@@ -240,19 +240,19 @@ function registerEventHandlers(
   const log = runtime?.log ?? console.log;
   const error = runtime?.error ?? console.error;
   const enqueue = createChatQueue();
+  const invokeHandler = (event: FeishuMessageEvent) =>
+    handleFeishuMessage({
+      cfg,
+      event,
+      botOpenId: botOpenIds.get(accountId),
+      botName: botNames.get(accountId),
+      runtime,
+      chatHistories,
+      accountId,
+    });
   const dispatchFeishuMessage = async (event: FeishuMessageEvent) => {
     const chatId = event.message.chat_id?.trim() || "unknown";
-    const task = () =>
-      handleFeishuMessage({
-        cfg,
-        event,
-        botOpenId: botOpenIds.get(accountId),
-        botName: botNames.get(accountId),
-        runtime,
-        chatHistories,
-        accountId,
-      });
-    await enqueue(chatId, task);
+    await enqueue(chatId, () => invokeHandler(event));
   };
   const resolveSenderDebounceId = (event: FeishuMessageEvent): string | undefined => {
     const senderId =
@@ -300,18 +300,20 @@ function registerEventHandlers(
     }
     return hasRecordedMessagePersistent(messageId, accountId, log);
   };
+  /** Build the debounce buffer key for an event. */
+  const resolveDebounceKey = (event: FeishuMessageEvent): string | null => {
+    const chatId = event.message.chat_id?.trim();
+    const senderId = resolveSenderDebounceId(event);
+    if (!chatId || !senderId) {
+      return null;
+    }
+    const rootId = event.message.root_id?.trim();
+    const threadKey = rootId ? `thread:${rootId}` : "chat";
+    return `feishu:${accountId}:${chatId}:${threadKey}:${senderId}`;
+  };
   const inboundDebouncer = core.channel.debounce.createInboundDebouncer<FeishuMessageEvent>({
     debounceMs: inboundDebounceMs,
-    buildKey: (event) => {
-      const chatId = event.message.chat_id?.trim();
-      const senderId = resolveSenderDebounceId(event);
-      if (!chatId || !senderId) {
-        return null;
-      }
-      const rootId = event.message.root_id?.trim();
-      const threadKey = rootId ? `thread:${rootId}` : "chat";
-      return `feishu:${accountId}:${chatId}:${threadKey}:${senderId}`;
-    },
+    buildKey: resolveDebounceKey,
     shouldDebounce: (event) => {
       if (event.message.message_type !== "text") {
         return false;
@@ -376,10 +378,37 @@ function registerEventHandlers(
     },
   });
 
+  const isControlCommand = (event: FeishuMessageEvent): boolean => {
+    if (event.message.message_type !== "text") {
+      return false;
+    }
+    const text = resolveDebounceText(event);
+    return Boolean(text) && core.channel.text.hasControlCommand(text, cfg);
+  };
+
+  /**
+   * Dispatch a control command bypassing the per-chat queue.
+   * Flushes any pending debounced text for the same sender/thread first
+   * so buffered messages are not orphaned or reordered.
+   */
+  const dispatchCommandDirectly = async (event: FeishuMessageEvent) => {
+    const key = resolveDebounceKey(event);
+    if (key) {
+      await inboundDebouncer.flushKey(key);
+    }
+    await invokeHandler(event);
+  };
+
   eventDispatcher.register({
     "im.message.receive_v1": async (data) => {
       const processMessage = async () => {
         const event = data as unknown as FeishuMessageEvent;
+        // Control commands (/stop, /new, /status) bypass the debouncer and
+        // per-chat queue so they execute immediately during active runs (#42803).
+        if (isControlCommand(event)) {
+          await dispatchCommandDirectly(event);
+          return;
+        }
         await inboundDebouncer.enqueue(event);
       };
       if (fireAndForget) {
