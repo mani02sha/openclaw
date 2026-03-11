@@ -249,7 +249,7 @@ describe("runCliAgent with process supervisor", () => {
     expect(supervisorSpawnMock).toHaveBeenCalledTimes(2);
   });
 
-  it("skips bootstrap context on resumed CLI sessions when first-message-only is enabled", async () => {
+  it("still uses resume args on resumed CLI sessions when first-message-only is enabled", async () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-cli-runner-"));
     await fs.writeFile(path.join(tempDir, "AGENTS.md"), "agent instructions", "utf8");
 

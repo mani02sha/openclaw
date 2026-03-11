@@ -9,6 +9,7 @@ import {
   resolveBootstrapTotalMaxChars,
 } from "./pi-embedded-helpers.js";
 import {
+  DEFAULT_AGENTS_FILENAME,
   filterBootstrapFilesForSession,
   loadWorkspaceBootstrapFiles,
   type WorkspaceBootstrapFile,
@@ -25,6 +26,10 @@ const SESSION_HEAD_MAX_LINES = 100;
 export async function sessionHasAssistantMessages(sessionFile: string): Promise<boolean> {
   let handle: fs.FileHandle | undefined;
   try {
+    const stat = await fs.lstat(sessionFile);
+    if (!stat.isFile() || stat.isSymbolicLink()) {
+      return false;
+    }
     handle = await fs.open(sessionFile, "r");
     const buf = Buffer.alloc(SESSION_HEAD_MAX_BYTES);
     const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
@@ -47,7 +52,7 @@ export async function sessionHasAssistantMessages(sessionFile: string): Promise<
       }
     }
   } catch {
-    // file doesn't exist or can't be read — treat as no history
+    // file doesn't exist or can't be read safely — treat as no history
   } finally {
     await handle?.close();
   }
@@ -105,8 +110,8 @@ function applyContextModeFilter(params: {
 
 /**
  * Apply context injection mode filtering. When mode is "first-message-only"
- * and the session already has assistant messages, skip all context files
- * to save tokens on subsequent messages.
+ * and the session already has assistant messages, keep the minimal safety
+ * subset while skipping heavier workspace files to save tokens.
  */
 export function applyContextInjectionFilter(params: {
   files: WorkspaceBootstrapFile[];
@@ -115,7 +120,7 @@ export function applyContextInjectionFilter(params: {
 }): WorkspaceBootstrapFile[] {
   const mode = params.contextInjection ?? "always";
   if (mode === "first-message-only" && params.hasExistingAssistantMessages) {
-    return [];
+    return params.files.filter((file) => file.name === DEFAULT_AGENTS_FILENAME);
   }
   return params.files;
 }

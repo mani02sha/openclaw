@@ -52,13 +52,13 @@ describe("applyContextInjectionFilter", () => {
     expect(result).toEqual(files);
   });
 
-  it("first-message-only mode excludes files when assistant history exists", () => {
+  it("first-message-only mode keeps AGENTS.md when assistant history exists", () => {
     const result = applyContextInjectionFilter({
       files,
       contextInjection: "first-message-only",
       hasExistingAssistantMessages: true,
     });
-    expect(result).toEqual([]);
+    expect(result).toEqual([files[0]]);
   });
 
   it("undefined mode (default) behaves like always", () => {
@@ -125,7 +125,7 @@ describe("resolveBootstrapContextForRun with contextInjection", () => {
   beforeEach(() => clearInternalHooks());
   afterEach(() => clearInternalHooks());
 
-  it("first-message-only skips context files when hasExistingAssistantMessages is true", async () => {
+  it("first-message-only keeps AGENTS.md when hasExistingAssistantMessages is true", async () => {
     const workspaceDir = await makeTempWorkspace("openclaw-ctx-inject-");
     await fs.writeFile(path.join(workspaceDir, "AGENTS.md"), "agent instructions", "utf8");
 
@@ -135,7 +135,9 @@ describe("resolveBootstrapContextForRun with contextInjection", () => {
       hasExistingAssistantMessages: true,
     });
 
-    expect(result.contextFiles).toEqual([]);
+    expect(result.contextFiles).toHaveLength(1);
+    expect(result.contextFiles[0]?.path).toContain("AGENTS.md");
+    expect(result.contextFiles[0]?.content).toContain("agent instructions");
   });
 
   it("first-message-only includes context files when hasExistingAssistantMessages is false", async () => {

@@ -126,11 +126,10 @@ export async function runCliAgent(params: {
     moduleUrl: import.meta.url,
   });
 
-  const buildCliPromptContext = async (cliSessionIdToUse?: string) => {
+  const buildCliPromptContext = async (_cliSessionIdToUse?: string) => {
     const hasExistingAssistantMessages =
       contextInjection === "first-message-only"
-        ? Boolean(cliSessionIdToUse?.trim()) ||
-          (await sessionHasAssistantMessages(params.sessionFile))
+        ? await sessionHasAssistantMessages(params.sessionFile)
         : false;
     const { bootstrapFiles, contextFiles } = await resolveBootstrapContextForRun({
       workspaceDir,
