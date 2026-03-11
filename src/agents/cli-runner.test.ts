@@ -249,6 +249,51 @@ describe("runCliAgent with process supervisor", () => {
     expect(supervisorSpawnMock).toHaveBeenCalledTimes(2);
   });
 
+  it("skips bootstrap context on resumed CLI sessions when first-message-only is enabled", async () => {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-cli-runner-"));
+    await fs.writeFile(path.join(tempDir, "AGENTS.md"), "agent instructions", "utf8");
+
+    supervisorSpawnMock.mockResolvedValueOnce(
+      createManagedRun({
+        reason: "exit",
+        exitCode: 0,
+        exitSignal: null,
+        durationMs: 25,
+        stdout: "ok",
+        stderr: "",
+        timedOut: false,
+        noOutputTimedOut: false,
+      }),
+    );
+
+    try {
+      await runCliAgent({
+        sessionId: "s1",
+        sessionKey: "agent:main:cli-resume",
+        sessionFile: path.join(tempDir, "session.jsonl"),
+        workspaceDir: tempDir,
+        config: {
+          agents: {
+            defaults: {
+              contextInjection: "first-message-only",
+            },
+          },
+        },
+        prompt: "hi",
+        provider: "codex-cli",
+        model: "gpt-5.2-codex",
+        timeoutMs: 1_000,
+        runId: "run-cli-resume",
+        cliSessionId: "thread-123",
+      });
+    } finally {
+      await fs.rm(tempDir, { recursive: true, force: true });
+    }
+
+    const input = supervisorSpawnMock.mock.calls.at(-1)?.[0] as { argv?: string[] };
+    expect(input.argv?.join(" ")).not.toContain("agent instructions");
+  });
+
   it("falls back to per-agent workspace when workspaceDir is missing", async () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-cli-runner-"));
     const fallbackWorkspace = path.join(tempDir, "workspace-main");

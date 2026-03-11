@@ -112,7 +112,8 @@ export async function runCliAgent(params: {
   const contextInjection = params.config?.agents?.defaults?.contextInjection;
   const hasExistingAssistantMessages =
     contextInjection === "first-message-only"
-      ? await sessionHasAssistantMessages(params.sessionFile)
+      ? Boolean(params.cliSessionId?.trim()) ||
+        (await sessionHasAssistantMessages(params.sessionFile))
       : false;
   const { bootstrapFiles, contextFiles } = await resolveBootstrapContextForRun({
     workspaceDir,
