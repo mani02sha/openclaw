@@ -1,3 +1,4 @@
+import fs from "node:fs/promises";
 import type { OpenClawConfig } from "../config/config.js";
 import { getOrLoadBootstrapFiles } from "./bootstrap-cache.js";
 import { applyBootstrapHookOverrides } from "./bootstrap-hooks.js";
@@ -8,13 +9,59 @@ import {
   resolveBootstrapTotalMaxChars,
 } from "./pi-embedded-helpers.js";
 import {
+  DEFAULT_AGENTS_FILENAME,
   filterBootstrapFilesForSession,
   loadWorkspaceBootstrapFiles,
   type WorkspaceBootstrapFile,
 } from "./workspace.js";
 
+const SESSION_HEAD_MAX_BYTES = 16384;
+const SESSION_HEAD_MAX_LINES = 100;
+
+/**
+ * Check whether a Pi session file already contains at least one assistant
+ * message. Reads only the first chunk of the file to avoid loading the entire
+ * transcript into memory.
+ */
+export async function sessionHasAssistantMessages(sessionFile: string): Promise<boolean> {
+  let handle: fs.FileHandle | undefined;
+  try {
+    const stat = await fs.lstat(sessionFile);
+    if (!stat.isFile() || stat.isSymbolicLink()) {
+      return false;
+    }
+    handle = await fs.open(sessionFile, "r");
+    const buf = Buffer.alloc(SESSION_HEAD_MAX_BYTES);
+    const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
+    if (bytesRead <= 0) {
+      return false;
+    }
+    const chunk = buf.toString("utf-8", 0, bytesRead);
+    const lines = chunk.split(/\r?\n/).slice(0, SESSION_HEAD_MAX_LINES);
+    for (const line of lines) {
+      if (!line.trim()) {
+        continue;
+      }
+      try {
+        const parsed = JSON.parse(line);
+        if (parsed?.message?.role === "assistant") {
+          return true;
+        }
+      } catch {
+        // skip malformed lines
+      }
+    }
+  } catch {
+    // file doesn't exist or can't be read safely — treat as no history
+  } finally {
+    await handle?.close();
+  }
+  return false;
+}
+
 export type BootstrapContextMode = "full" | "lightweight";
 export type BootstrapContextRunKind = "default" | "heartbeat" | "cron";
+export type ContextInjectionMode = "always" | "first-message-only";
 
 export function makeBootstrapWarn(params: {
   sessionLabel: string;
@@ -61,6 +108,23 @@ function applyContextModeFilter(params: {
   return [];
 }
 
+/**
+ * Apply context injection mode filtering. When mode is "first-message-only"
+ * and the session already has assistant messages, keep the minimal safety
+ * subset while skipping heavier workspace files to save tokens.
+ */
+export function applyContextInjectionFilter(params: {
+  files: WorkspaceBootstrapFile[];
+  contextInjection?: ContextInjectionMode;
+  hasExistingAssistantMessages: boolean;
+}): WorkspaceBootstrapFile[] {
+  const mode = params.contextInjection ?? "always";
+  if (mode === "first-message-only" && params.hasExistingAssistantMessages) {
+    return params.files.filter((file) => file.name === DEFAULT_AGENTS_FILENAME);
+  }
+  return params.files;
+}
+
 export async function resolveBootstrapFilesForRun(params: {
   workspaceDir: string;
   config?: OpenClawConfig;
@@ -70,6 +134,8 @@ export async function resolveBootstrapFilesForRun(params: {
   warn?: (message: string) => void;
   contextMode?: BootstrapContextMode;
   runKind?: BootstrapContextRunKind;
+  contextInjection?: ContextInjectionMode;
+  hasExistingAssistantMessages?: boolean;
 }): Promise<WorkspaceBootstrapFile[]> {
   const sessionKey = params.sessionKey ?? params.sessionId;
   const rawFiles = params.sessionKey
@@ -78,14 +144,14 @@ export async function resolveBootstrapFilesForRun(params: {
         sessionKey: params.sessionKey,
       })
     : await loadWorkspaceBootstrapFiles(params.workspaceDir);
-  const bootstrapFiles = applyContextModeFilter({
+  const modeFiltered = applyContextModeFilter({
     files: filterBootstrapFilesForSession(rawFiles, sessionKey),
     contextMode: params.contextMode,
     runKind: params.runKind,
   });
 
   const updated = await applyBootstrapHookOverrides({
-    files: bootstrapFiles,
+    files: modeFiltered,
     workspaceDir: params.workspaceDir,
     config: params.config,
     sessionKey: params.sessionKey,
@@ -104,12 +170,19 @@ export async function resolveBootstrapContextForRun(params: {
   warn?: (message: string) => void;
   contextMode?: BootstrapContextMode;
   runKind?: BootstrapContextRunKind;
+  contextInjection?: ContextInjectionMode;
+  hasExistingAssistantMessages?: boolean;
 }): Promise<{
   bootstrapFiles: WorkspaceBootstrapFile[];
   contextFiles: EmbeddedContextFile[];
 }> {
   const bootstrapFiles = await resolveBootstrapFilesForRun(params);
-  const contextFiles = buildBootstrapContextFiles(bootstrapFiles, {
+  const injectedBootstrapFiles = applyContextInjectionFilter({
+    files: bootstrapFiles,
+    contextInjection: params.contextInjection,
+    hasExistingAssistantMessages: params.hasExistingAssistantMessages ?? false,
+  });
+  const contextFiles = buildBootstrapContextFiles(injectedBootstrapFiles, {
     maxChars: resolveBootstrapMaxChars(params.config),
     totalMaxChars: resolveBootstrapTotalMaxChars(params.config),
     warn: params.warn,
