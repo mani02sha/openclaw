@@ -597,6 +597,7 @@ export async function applyNonInteractiveAuthChoice(params: {
       flagValue: opts.azureOpenaiApiKey,
       flagName: "--azure-openai-api-key",
       envVar: "AZURE_OPENAI_API_KEY",
+      envVarName: "AZURE_OPENAI_API_KEY",
       runtime,
     });
     if (!resolved) {
