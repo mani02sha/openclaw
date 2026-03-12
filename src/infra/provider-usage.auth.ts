@@ -9,7 +9,7 @@ import {
   resolveAuthProfileOrder,
 } from "../agents/auth-profiles.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
-import { resolveUsableCustomProviderApiKey } from "../agents/model-auth.js";
+import { resolveEnvApiKey, resolveUsableCustomProviderApiKey } from "../agents/model-auth.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { loadConfig } from "../config/config.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
@@ -88,6 +88,52 @@ function resolveMinimaxApiKey(): string | undefined {
   });
 }
 
+function resolveMoonshotApiKey(): string | undefined {
+  const envDirect = [
+    process.env.KIMI_BALANCE_API_KEY,
+    process.env.MOONSHOT_API_KEY,
+    process.env.KIMI_API_KEY,
+    process.env.KIMICODE_API_KEY,
+  ]
+    .map(normalizeSecretInput)
+    .find(Boolean);
+  if (envDirect) {
+    return envDirect;
+  }
+
+  const cfg = loadConfig();
+  const configKey =
+    resolveUsableCustomProviderApiKey({ cfg, provider: "moonshot" })?.apiKey ??
+    resolveUsableCustomProviderApiKey({ cfg, provider: "kimi-coding" })?.apiKey ??
+    resolveUsableCustomProviderApiKey({ cfg, provider: "kimi-code" })?.apiKey;
+  if (configKey) {
+    return configKey;
+  }
+
+  const store = ensureAuthProfileStore();
+  const cred = [
+    ...listProfilesForProvider(store, "moonshot"),
+    ...listProfilesForProvider(store, "kimi-coding"),
+    ...listProfilesForProvider(store, "kimi-code"),
+  ]
+    .map((id) => store.profiles[id])
+    .find(
+      (
+        profile,
+      ): profile is
+        | { type: "api_key"; provider: string; key: string }
+        | { type: "token"; provider: string; token: string } =>
+        profile?.type === "api_key" || profile?.type === "token",
+    );
+  if (!cred) {
+    return undefined;
+  }
+  if (cred.type === "api_key") {
+    return normalizeSecretInput(cred.key);
+  }
+  return normalizeSecretInput(cred.token);
+}
+
 function resolveXiaomiApiKey(): string | undefined {
   return resolveProviderApiKeyFromConfigAndStore({
     providerId: "xiaomi",
@@ -102,6 +148,11 @@ function resolveProviderApiKeyFromConfigAndStore(params: {
   const envDirect = params.envDirect.map(normalizeSecretInput).find(Boolean);
   if (envDirect) {
     return envDirect;
+  }
+
+  const envResolved = resolveEnvApiKey(params.providerId);
+  if (envResolved?.apiKey) {
+    return envResolved.apiKey;
   }
 
   const cfg = loadConfig();
@@ -244,6 +295,13 @@ export async function resolveProviderAuths(params: {
     }
     if (provider === "minimax") {
       const apiKey = resolveMinimaxApiKey();
+      if (apiKey) {
+        auths.push({ provider, token: apiKey });
+      }
+      continue;
+    }
+    if (provider === "moonshot") {
+      const apiKey = resolveMoonshotApiKey();
       if (apiKey) {
         auths.push({ provider, token: apiKey });
       }
