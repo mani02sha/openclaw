@@ -16,6 +16,7 @@ import { createReplyPrefixOptions } from "../channels/reply-prefix.js";
 import { createTypingCallbacks } from "../channels/typing.js";
 import { resolveMarkdownTableMode } from "../config/markdown-tables.js";
 import {
+  appendAssistantMessageToSessionTranscript,
   loadSessionStore,
   resolveSessionStoreEntry,
   resolveStorePath,
@@ -110,6 +111,34 @@ type DispatchTelegramMessageParams = {
 };
 
 type TelegramReasoningLevel = "off" | "on" | "stream";
+
+async function mirrorTelegramReplyToSessionTranscript(params: {
+  sessionKey?: string;
+  agentId: string;
+  payload: ReplyPayload;
+}): Promise<void> {
+  try {
+    const sessionKey = params.sessionKey?.trim();
+    if (!sessionKey) {
+      return;
+    }
+    const mirrored = await appendAssistantMessageToSessionTranscript({
+      agentId: params.agentId,
+      sessionKey,
+      text: params.payload.text,
+      mediaUrls:
+        params.payload.mediaUrls ??
+        (params.payload.mediaUrl ? [params.payload.mediaUrl] : undefined),
+    });
+    if (!mirrored.ok) {
+      logVerbose(
+        `telegram: failed mirroring outbound reply to transcript for ${sessionKey}: ${mirrored.reason}`,
+      );
+    }
+  } catch (err) {
+    logVerbose(`telegram: transcript mirror threw: ${String(err)}`);
+  }
+}
 
 function resolveTelegramReasoningLevel(params: {
   cfg: OpenClawConfig;
@@ -467,6 +496,15 @@ export const dispatchTelegramMessage = async ({
     }
     return { ...payload, text };
   };
+  const mirrorDeliveredTranscriptPayloads = async (payloads: ReplyPayload[]) => {
+    for (const mirroredPayload of payloads) {
+      await mirrorTelegramReplyToSessionTranscript({
+        sessionKey: ctxPayload.SessionKey,
+        agentId: route.agentId,
+        payload: mirroredPayload,
+      });
+    }
+  };
   const sendPayload = async (payload: ReplyPayload) => {
     const result = await deliverReplies({
       ...deliveryBaseOptions,
@@ -557,17 +595,17 @@ export const dispatchTelegramMessage = async ({
           const segments = split.segments;
           const hasMedia = Boolean(payload.mediaUrl) || (payload.mediaUrls?.length ?? 0) > 0;
 
-          const flushBufferedFinalAnswer = async () => {
+          const flushBufferedFinalAnswer = async (): Promise<ReplyPayload | null> => {
             const buffered = reasoningStepState.takeBufferedFinalAnswer();
             if (!buffered) {
-              return;
+              return null;
             }
             const bufferedButtons = (
               buffered.payload.channelData?.telegram as
                 | { buttons?: TelegramInlineButtons }
                 | undefined
             )?.buttons;
-            await deliverLaneText({
+            const result = await deliverLaneText({
               laneName: "answer",
               text: buffered.text,
               payload: buffered.payload,
@@ -575,8 +613,13 @@ export const dispatchTelegramMessage = async ({
               previewButtons: bufferedButtons,
             });
             reasoningStepState.resetForNextStep();
+            return result !== "skipped"
+              ? applyTextToPayload(buffered.payload, buffered.text)
+              : null;
           };
 
+          let deliveredFinalPayload = false;
+          const mirroredTranscriptPayloads: ReplyPayload[] = [];
           for (const segment of segments) {
             if (
               segment.lane === "answer" &&
@@ -600,10 +643,22 @@ export const dispatchTelegramMessage = async ({
               previewButtons,
               allowPreviewUpdateForNonFinal: segment.lane === "reasoning",
             });
+            if (info.kind === "final") {
+              if (result === "sent" || result === "preview-finalized") {
+                deliveredFinalPayload = true;
+                mirroredTranscriptPayloads.push(applyTextToPayload(payload, segment.text));
+              } else if (result === "preview-retained") {
+                deliveredFinalPayload = true;
+              }
+            }
             if (segment.lane === "reasoning") {
               if (result !== "skipped") {
                 reasoningStepState.noteReasoningDelivered();
-                await flushBufferedFinalAnswer();
+                const flushedAnswer = await flushBufferedFinalAnswer();
+                if (flushedAnswer) {
+                  mirroredTranscriptPayloads.push(flushedAnswer);
+                  deliveredFinalPayload = true;
+                }
               }
               continue;
             }
@@ -616,16 +671,29 @@ export const dispatchTelegramMessage = async ({
             }
           }
           if (segments.length > 0) {
+            if (info.kind === "final" && deliveredFinalPayload) {
+              await mirrorDeliveredTranscriptPayloads(mirroredTranscriptPayloads);
+            }
             return;
           }
           if (split.suppressedReasoningOnly) {
             if (hasMedia) {
               const payloadWithoutSuppressedReasoning =
                 typeof payload.text === "string" ? { ...payload, text: "" } : payload;
-              await sendPayload(payloadWithoutSuppressedReasoning);
+              deliveredFinalPayload = await sendPayload(payloadWithoutSuppressedReasoning);
+              if (deliveredFinalPayload) {
+                mirroredTranscriptPayloads.push(payloadWithoutSuppressedReasoning);
+              }
             }
             if (info.kind === "final") {
-              await flushBufferedFinalAnswer();
+              const flushedAnswer = await flushBufferedFinalAnswer();
+              if (flushedAnswer) {
+                mirroredTranscriptPayloads.push(flushedAnswer);
+                deliveredFinalPayload = true;
+              }
+              if (deliveredFinalPayload) {
+                await mirrorDeliveredTranscriptPayloads(mirroredTranscriptPayloads);
+              }
             }
             return;
           }
@@ -633,19 +701,39 @@ export const dispatchTelegramMessage = async ({
           if (info.kind === "final") {
             await answerLane.stream?.stop();
             await reasoningLane.stream?.stop();
-            reasoningStepState.resetForNextStep();
           }
           const canSendAsIs =
             hasMedia || (typeof payload.text === "string" && payload.text.length > 0);
           if (!canSendAsIs) {
             if (info.kind === "final") {
-              await flushBufferedFinalAnswer();
+              const flushedAnswer = await flushBufferedFinalAnswer();
+              if (flushedAnswer) {
+                mirroredTranscriptPayloads.push(flushedAnswer);
+                deliveredFinalPayload = true;
+              } else {
+                reasoningStepState.resetForNextStep();
+              }
+              if (deliveredFinalPayload) {
+                await mirrorDeliveredTranscriptPayloads(mirroredTranscriptPayloads);
+              }
             }
             return;
           }
-          await sendPayload(payload);
+          deliveredFinalPayload = await sendPayload(payload);
+          if (deliveredFinalPayload) {
+            mirroredTranscriptPayloads.push(payload);
+          }
           if (info.kind === "final") {
-            await flushBufferedFinalAnswer();
+            const flushedAnswer = await flushBufferedFinalAnswer();
+            if (flushedAnswer) {
+              mirroredTranscriptPayloads.push(flushedAnswer);
+              deliveredFinalPayload = true;
+            } else {
+              reasoningStepState.resetForNextStep();
+            }
+            if (deliveredFinalPayload) {
+              await mirrorDeliveredTranscriptPayloads(mirroredTranscriptPayloads);
+            }
           }
         },
         onSkip: (_payload, info) => {
@@ -793,11 +881,19 @@ export const dispatchTelegramMessage = async ({
     const fallbackText = dispatchError
       ? "Something went wrong while processing your request. Please try again."
       : EMPTY_RESPONSE_FALLBACK;
+    const fallbackPayload: ReplyPayload = { text: fallbackText };
     const result = await deliverReplies({
-      replies: [{ text: fallbackText }],
+      replies: [fallbackPayload],
       ...deliveryBaseOptions,
     });
     sentFallback = result.delivered;
+    if (sentFallback) {
+      await mirrorTelegramReplyToSessionTranscript({
+        sessionKey: ctxPayload.SessionKey,
+        agentId: route.agentId,
+        payload: fallbackPayload,
+      });
+    }
   }
 
   const hasFinalResponse = queuedFinal || sentFallback;
