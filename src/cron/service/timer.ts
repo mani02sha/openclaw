@@ -39,9 +39,18 @@ const MAX_TIMER_DELAY_MS = 60_000;
 const MIN_REFIRE_GAP_MS = 2_000;
 
 const DEFAULT_MISSED_JOB_STAGGER_MS = 5_000;
+const MAX_STAGGER_MS = 10 * 60_000; // 10 minutes — upper bound for stagger interval
 const DEFAULT_MAX_MISSED_JOBS_PER_RESTART = 5;
 const DEFAULT_FAILURE_ALERT_AFTER = 2;
 const DEFAULT_FAILURE_ALERT_COOLDOWN_MS = 60 * 60_000; // 1 hour
+
+/** Validate and clamp missedJobStaggerMs to a safe finite range (CWE-20). */
+function sanitizeStaggerMs(raw: number | undefined): number {
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return Math.min(MAX_STAGGER_MS, Math.max(0, Math.floor(raw)));
+  }
+  return DEFAULT_MISSED_JOB_STAGGER_MS;
+}
 
 type TimedCronRunOutcome = CronRunOutcome &
   CronRunTelemetry & {
@@ -58,6 +67,7 @@ type StartupCatchupCandidate = {
 };
 
 type StartupCatchupPlan = {
+  plannedAtMs: number;
   candidates: StartupCatchupCandidate[];
   deferredJobIds: string[];
 };
@@ -851,6 +861,14 @@ export async function runMissedJobs(
 
   const outcomes = await executeStartupCatchupPlan(state, plan);
   await applyStartupCatchupOutcomes(state, plan, outcomes);
+
+  // Re-arm the timer so it picks up nextRunAtMs values updated by
+  // applyStartupCatchupOutcomes.  Both deferred-job stagger assignments and
+  // immediate-candidate error-backoff retries can move nextRunAtMs earlier
+  // than the timeout that was armed before catch-up (which may be clamped to
+  // MAX_TIMER_DELAY_MS = 60s).  Without re-arming, those jobs wait on the
+  // stale timeout and either miss their stagger slots or run retries late.
+  armTimer(state);
 }
 
 async function planStartupCatchup(
@@ -864,7 +882,7 @@ async function planStartupCatchup(
   return locked(state, async () => {
     await ensureLoaded(state, { skipRecompute: true });
     if (!state.store) {
-      return { candidates: [], deferredJobIds: [] };
+      return { plannedAtMs: 0, candidates: [], deferredJobIds: [] };
     }
 
     const now = state.deps.nowMs();
@@ -874,7 +892,7 @@ async function planStartupCatchup(
       allowCronMissedRunByLastRun: true,
     });
     if (missed.length === 0) {
-      return { candidates: [], deferredJobIds: [] };
+      return { plannedAtMs: now, candidates: [], deferredJobIds: [] };
     }
     const sorted = missed.toSorted(
       (a, b) => (a.state.nextRunAtMs ?? 0) - (b.state.nextRunAtMs ?? 0),
@@ -882,6 +900,17 @@ async function planStartupCatchup(
     const startupCandidates = sorted.slice(0, maxImmediate);
     const deferred = sorted.slice(maxImmediate);
     if (deferred.length > 0) {
+      // Pre-assign stagger times to deferred jobs NOW, before the lock is
+      // released and the timer can fire.  This moves their nextRunAtMs into
+      // the future so that onTimer / collectRunnableJobs will not pick them
+      // up during the catch-up window, preventing the thundering-herd
+      // scenario that the deferred queue is designed to avoid (#42883).
+      const staggerMs = sanitizeStaggerMs(state.deps.missedJobStaggerMs);
+      let offset = staggerMs;
+      for (const job of deferred) {
+        job.state.nextRunAtMs = now + offset;
+        offset += staggerMs;
+      }
       state.deps.log.info(
         {
           immediateCount: startupCandidates.length,
@@ -904,6 +933,7 @@ async function planStartupCatchup(
     await persist(state);
 
     return {
+      plannedAtMs: now,
       candidates: startupCandidates.map((job) => ({ jobId: job.id, job })),
       deferredJobIds: deferred.map((job) => job.id),
     };
@@ -959,7 +989,7 @@ async function applyStartupCatchupOutcomes(
   plan: StartupCatchupPlan,
   outcomes: TimedCronRunOutcome[],
 ): Promise<void> {
-  const staggerMs = Math.max(0, state.deps.missedJobStaggerMs ?? DEFAULT_MISSED_JOB_STAGGER_MS);
+  const staggerMs = sanitizeStaggerMs(state.deps.missedJobStaggerMs);
   await locked(state, async () => {
     await ensureLoaded(state, { forceReload: true, skipRecompute: true });
     if (!state.store) {
@@ -971,11 +1001,27 @@ async function applyStartupCatchupOutcomes(
     }
 
     if (plan.deferredJobIds.length > 0) {
+      // Deferred jobs already received preliminary stagger times in
+      // planStartupCatchup (to shield them from onTimer during catch-up).
+      // Now that catch-up is complete, refresh those times relative to the
+      // current wall-clock so the stagger intervals start from "now" rather
+      // than from the (potentially stale) plan-creation timestamp.
       const baseNow = state.deps.nowMs();
       let offset = staggerMs;
       for (const jobId of plan.deferredJobIds) {
         const job = state.store.jobs.find((entry) => entry.id === jobId);
         if (!job || !job.enabled) {
+          continue;
+        }
+        // If the regular timer already executed this deferred job while
+        // catch-up was running (e.g. its preliminary stagger time elapsed),
+        // its lastRunAtMs will be recent.  Do not overwrite its nextRunAtMs
+        // with a new stagger value — that would cause a duplicate run.
+        // Compare against plan creation time, not current time (#42883).
+        if (
+          typeof job.state.lastRunAtMs === "number" &&
+          job.state.lastRunAtMs >= plan.plannedAtMs
+        ) {
           continue;
         }
         job.state.nextRunAtMs = baseNow + offset;
