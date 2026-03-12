@@ -260,14 +260,31 @@ export async function tryDispatchAcpReply(params: {
   // (timeout error reply followed by block content from the abandoned turn).
   // refs review comment 2921609064 on PR #36860.
   let turnAbortFired = false;
+  // Tracks the last projector-initiated delivery promise so the catch path can
+  // await settlement before sending the timeout error reply — prevents concurrent
+  // sends when the abort fires while delivery.deliver() is mid-await (e.g. an
+  // in-flight TTS or routeReply call in live mode). Initialized to a resolved
+  // promise so the catch path is a no-op when no delivery has started yet.
+  // refs review comment 2921919543 on PR #36860.
+  let lastDeliveryPromise: Promise<boolean> = Promise.resolve(false);
   const projector = createAcpReplyProjector({
     cfg: params.cfg,
     shouldSendToolSummaries: params.shouldSendToolSummaries,
-    deliver: (kind, payload, meta) => {
+    deliver: async (kind, payload, meta) => {
       if (turnAbortFired) {
-        return Promise.resolve(false);
+        return false;
       }
-      return delivery.deliver(kind, payload, meta);
+      const deliveryInFlight = delivery.deliver(kind, payload, meta);
+      // Record the settled form so the catch path can await any in-flight send
+      // before dispatching the timeout error reply.
+      lastDeliveryPromise = deliveryInFlight.catch(() => false);
+      const result = await deliveryInFlight;
+      // Re-check after awaiting: if the abort fired mid-delivery, discard the
+      // result so queuedFinal is not incorrectly updated for the aborted turn.
+      if (turnAbortFired) {
+        return false;
+      }
+      return result;
     },
     provider: params.ctx.Surface ?? params.ctx.Provider,
     accountId: params.ctx.AccountId,
@@ -415,6 +432,10 @@ export async function tryDispatchAcpReply(params: {
     params.markIdle("message_completed");
     return { queuedFinal, counts };
   } catch (err) {
+    // Await any in-flight projector delivery before sending the timeout error
+    // reply — prevents concurrent sends when the abort fires mid-delivery.
+    // refs review comment 2921919543 on PR #36860.
+    await lastDeliveryPromise;
     await projector.flush(true);
     const acpError = toAcpRuntimeError({
       error: err,

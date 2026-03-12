@@ -128,6 +128,20 @@ function createAcpConfigWithVisibleToolTags(): OpenClawConfig {
   });
 }
 
+function createLiveDeliveryConfig(): OpenClawConfig {
+  return createAcpTestConfig({
+    acp: {
+      enabled: true,
+      stream: {
+        deliveryMode: "live" as const,
+        coalesceIdleMs: 0,
+        maxChunkChars: 64,
+        tagVisibility: { tool_call: true },
+      },
+    },
+  });
+}
+
 async function runDispatch(params: {
   bodyForAgent: string;
   cfg?: OpenClawConfig;
@@ -509,6 +523,82 @@ describe("tryDispatchAcpReply", () => {
       expect(dispatcher.sendFinalReply).toHaveBeenCalledWith(
         expect.objectContaining({ isError: true }),
       );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("awaits in-flight projector delivery before sending timeout error reply", async () => {
+    // Regression: when the abort fires while delivery.deliver() is mid-await
+    // (e.g. an in-flight routeReply during a live tool event), the catch path
+    // used to send the timeout error reply concurrently with the still-running
+    // delivery. With lastDeliveryPromise tracking the catch path awaits
+    // settlement first, serialising the sends.
+    // refs review comment 2921919543 on PR #36860.
+    vi.useFakeTimers();
+    try {
+      setReadyAcpResolution();
+
+      let resolveDeliver!: () => void;
+      const deliverBarrier = new Promise<void>((res) => {
+        resolveDeliver = res;
+      });
+
+      const routeReplyOrder: string[] = [];
+      routeMocks.routeReply
+        .mockImplementationOnce(async () => {
+          // In-flight tool delivery: hang on barrier so the turn timeout fires
+          // while this send is still in progress.
+          routeReplyOrder.push("tool-start");
+          await deliverBarrier;
+          routeReplyOrder.push("tool-done");
+          return { ok: true, messageId: "live-tool" };
+        })
+        .mockImplementationOnce(async () => {
+          // Timeout error reply — must arrive after the tool delivery settles.
+          routeReplyOrder.push("error");
+          return { ok: true, messageId: "error-reply" };
+        });
+
+      managerMocks.runTurn.mockImplementationOnce(
+        async ({ onEvent }: { onEvent: (event: unknown) => Promise<void> }) => {
+          // Emit a tool_call event. In live mode with tool_call visible this
+          // triggers an immediate params.deliver("tool", ...) call inside the
+          // projector, which reaches delivery.deliver() → routeReply and hangs
+          // on deliverBarrier. runTurn (and therefore withTimeout's work
+          // promise) remains suspended until deliverBarrier is resolved.
+          await onEvent({
+            type: "tool_call",
+            tag: "tool_call",
+            toolCallId: "tc-live-1",
+            status: "in_progress",
+            title: "Live tool",
+            text: "Live tool (in_progress)",
+          });
+        },
+      );
+
+      const dispatchPromise = runDispatch({
+        bodyForAgent: "run live tool",
+        cfg: createLiveDeliveryConfig(),
+        shouldRouteToOriginating: true,
+      });
+
+      // Fire all pending timers — the turn timeout fires, setting
+      // turnAbortFired=true and throwing from withTimeout. The catch block
+      // then suspends at `await lastDeliveryPromise` (deliverBarrier pending).
+      await vi.runAllTimersAsync();
+
+      // dispatchPromise is still pending because lastDeliveryPromise hasn't
+      // resolved. Resolve the barrier to let the in-flight delivery complete
+      // and unblock the catch path.
+      resolveDeliver();
+
+      await dispatchPromise;
+
+      // The error reply (routed via routeReply when shouldRouteToOriginating)
+      // must appear only after the in-flight tool delivery has settled.
+      expect(routeReplyOrder).toEqual(["tool-start", "tool-done", "error"]);
     } finally {
       vi.useRealTimers();
     }
