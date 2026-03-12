@@ -123,6 +123,22 @@ export async function inspectGatewayRestart(params: {
     };
   }
 
+  if (portUsage.status === "busy") {
+    try {
+      const reachable = await confirmGatewayReachable(params.port);
+      if (reachable) {
+        return {
+          runtime,
+          portUsage,
+          healthy: true,
+          staleGatewayPids: [],
+        };
+      }
+    } catch {
+      // probe failed, continue
+    }
+  }
+
   const gatewayListeners =
     portUsage.status === "busy"
       ? portUsage.listeners.filter(
@@ -149,13 +165,6 @@ export async function inspectGatewayRestart(params: {
         ) || listenerAttributionGap
       : gatewayListeners.length > 0 || listenerAttributionGap;
   let healthy = running && ownsPort;
-  if (!healthy && running && portUsage.status === "busy") {
-    try {
-      healthy = await confirmGatewayReachable(params.port);
-    } catch {
-      // best-effort probe
-    }
-  }
   const staleGatewayPids = Array.from(
     new Set([
       ...gatewayListeners
