@@ -75,4 +75,92 @@ describe("normalizeStoredCronJobs", () => {
       channel: "slack",
     });
   });
+
+  it("does not report already-canonical payload kinds as legacy kind migrations", () => {
+    const jobs = [
+      {
+        id: "canonical-agent-turn",
+        schedule: { kind: "every", everyMs: 60_000 },
+        state: {},
+        payload: {
+          kind: "agentTurn",
+          message: "ping",
+        },
+      },
+      {
+        id: "canonical-system-event",
+        schedule: { kind: "every", everyMs: 60_000 },
+        state: {},
+        payload: {
+          kind: "systemEvent",
+          text: "ping",
+        },
+      },
+    ] as Array<Record<string, unknown>>;
+
+    const result = normalizeStoredCronJobs(jobs);
+
+    expect(result.issues.legacyPayloadKind).toBeUndefined();
+    expect(jobs[0]?.payload).toMatchObject({
+      kind: "agentTurn",
+      message: "ping",
+    });
+    expect(jobs[1]?.payload).toMatchObject({
+      kind: "systemEvent",
+      text: "ping",
+    });
+  });
+
+  it("migrates legacy lowercase payload kinds to canonical form", () => {
+    const jobs = [
+      {
+        id: "legacy-lowercase-agent-turn",
+        schedule: { kind: "every", everyMs: 60_000 },
+        state: {},
+        payload: {
+          kind: "agentturn",
+          message: "ping",
+        },
+      },
+      {
+        id: "legacy-lowercase-system-event",
+        schedule: { kind: "every", everyMs: 60_000 },
+        state: {},
+        payload: {
+          kind: "systemevent",
+          text: "ping",
+        },
+      },
+    ] as Array<Record<string, unknown>>;
+
+    const result = normalizeStoredCronJobs(jobs);
+
+    expect(result.issues.legacyPayloadKind).toBe(2);
+    expect((jobs[0]?.payload as Record<string, unknown> | undefined)?.kind).toBe("agentTurn");
+    expect((jobs[1]?.payload as Record<string, unknown> | undefined)?.kind).toBe("systemEvent");
+  });
+
+  it("trims unknown payload kinds without lowercasing them", () => {
+    const jobs = [
+      {
+        id: "trim-unknown-kind",
+        name: "Trim unknown kind",
+        schedule: { kind: "every", everyMs: 60_000 },
+        state: {},
+        enabled: true,
+        wakeMode: "now",
+        sessionTarget: "main",
+        payload: {
+          kind: " customEvent ",
+          text: "ping",
+        },
+      },
+    ] as Array<Record<string, unknown>>;
+
+    const result = normalizeStoredCronJobs(jobs);
+
+    expect(result.mutated).toBe(true);
+    expect(result.issues.legacyPayloadKind).toBe(1);
+    expect((jobs[0]?.payload as Record<string, unknown> | undefined)?.kind).toBe("customEvent");
+  });
 });
