@@ -8,6 +8,7 @@ import { findPathKey, mergePathPrepend } from "../infra/path-prepend.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import { scopedHeartbeatWakeOptions } from "../routing/session-key.js";
 import type { ProcessSession } from "./bash-process-registry.js";
+import { runOpenSandboxExecProcess } from "./bash-tools.exec-opensandbox.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import type { BashSandboxConfig } from "./bash-tools.shared.js";
 export { applyPathPrepend, findPathKey, normalizePathPrepend } from "../infra/path-prepend.js";
@@ -385,6 +386,22 @@ export async function runExecProcess(opts: {
       ? Math.floor(opts.timeoutSec * 1000)
       : undefined;
 
+  if (opts.sandbox?.backend === "opensandbox") {
+    return await runOpenSandboxExecProcess({
+      startedAt,
+      execCommand,
+      containerWorkdir: opts.containerWorkdir,
+      sandbox: opts.sandbox,
+      usePty: opts.usePty,
+      session,
+      onStdout: handleStdout,
+      onStderr: handleStderr,
+      onUpdate: opts.onUpdate,
+      emitUpdate,
+      maybeNotifyOnExit,
+    });
+  }
+
   const spawnSpec:
     | {
         mode: "child";
@@ -481,7 +498,10 @@ export async function runExecProcess(opts: {
           });
   } catch (err) {
     if (spawnSpec.mode === "pty") {
-      const warning = `Warning: PTY spawn failed (${String(err)}); retrying without PTY for \`${opts.command}\`.`;
+      const warning = [
+        `Warning: PTY spawn failed (${String(err)});`,
+        `retrying without PTY for \`${opts.command}\`.`,
+      ].join(" ");
       logWarn(
         `exec: PTY spawn failed (${String(err)}); retrying without PTY for "${opts.command}".`,
       );
@@ -553,8 +573,16 @@ export async function runExecProcess(opts: {
           : "Command not executable (permission denied)"
         : exit.reason === "overall-timeout"
           ? typeof opts.timeoutSec === "number" && opts.timeoutSec > 0
-            ? `Command timed out after ${opts.timeoutSec} seconds. If this command is expected to take longer, re-run with a higher timeout (e.g., exec timeout=300).`
-            : "Command timed out. If this command is expected to take longer, re-run with a higher timeout (e.g., exec timeout=300)."
+            ? [
+                `Command timed out after ${opts.timeoutSec} seconds.`,
+                "If this command is expected to take longer, re-run with a higher timeout",
+                "(e.g., exec timeout=300).",
+              ].join(" ")
+            : [
+                "Command timed out.",
+                "If this command is expected to take longer, re-run with a higher timeout",
+                "(e.g., exec timeout=300).",
+              ].join(" ")
           : exit.reason === "no-output-timeout"
             ? "Command timed out waiting for output"
             : exit.exitSignal != null
