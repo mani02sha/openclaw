@@ -3,6 +3,7 @@ import type { Bot } from "grammy";
 import type { DmPolicy } from "../config/types.js";
 import { logVerbose } from "../globals.js";
 import { issuePairingChallenge } from "../pairing/pairing-challenge.js";
+import { buildPairingReply, type PairingMessageConfig } from "../pairing/pairing-messages.js";
 import { upsertChannelPairingRequest } from "../pairing/pairing-store.js";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
 import { resolveSenderAllowMatch, type NormalizedAllowFrom } from "./bot-access.js";
@@ -40,8 +41,19 @@ export async function enforceTelegramDmAccess(params: {
   accountId: string;
   bot: Bot;
   logger: TelegramDmAccessLogger;
+  pairingMessage?: PairingMessageConfig;
 }): Promise<boolean> {
-  const { isGroup, dmPolicy, msg, chatId, effectiveDmAllow, accountId, bot, logger } = params;
+  const {
+    isGroup,
+    dmPolicy,
+    msg,
+    chatId,
+    effectiveDmAllow,
+    accountId,
+    bot,
+    logger,
+    pairingMessage: pairingMessageCfg,
+  } = params;
   if (isGroup) {
     return true;
   }
@@ -70,10 +82,21 @@ export async function enforceTelegramDmAccess(params: {
   if (dmPolicy === "pairing") {
     try {
       const telegramUserId = sender.userId ?? sender.candidateId;
+      const senderIdLine = `Your Telegram user id: ${telegramUserId}`;
       await issuePairingChallenge({
         channel: "telegram",
         senderId: telegramUserId,
-        senderIdLine: `Your Telegram user id: ${telegramUserId}`,
+        senderIdLine,
+        buildReplyText: pairingMessageCfg
+          ? ({ code, senderIdLine, senderId }) =>
+              buildPairingReply({
+                channel: "telegram",
+                idLine: senderIdLine,
+                senderId,
+                code,
+                pairingMessage: pairingMessageCfg,
+              })
+          : undefined,
         meta: {
           username: sender.username || undefined,
           firstName: sender.firstName,
