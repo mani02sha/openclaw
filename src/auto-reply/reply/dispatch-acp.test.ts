@@ -532,9 +532,9 @@ describe("tryDispatchAcpReply", () => {
     // Regression: when the abort fires while delivery.deliver() is mid-await
     // (e.g. an in-flight routeReply during a live tool event), the catch path
     // used to send the timeout error reply concurrently with the still-running
-    // delivery. With lastDeliveryPromise tracking the catch path awaits
-    // settlement first, serialising the sends.
-    // refs review comment 2921919543 on PR #36860.
+    // delivery. With lastDeliveryPromise tracking, the catch path awaits
+    // settlement first (bounded by 5 s), serialising the sends.
+    // refs review comments 2921919543 and 2922136054 on PR #36860.
     vi.useFakeTimers();
     try {
       setReadyAcpResolution();
@@ -584,14 +584,21 @@ describe("tryDispatchAcpReply", () => {
         shouldRouteToOriginating: true,
       });
 
-      // Fire all pending timers — the turn timeout fires, setting
-      // turnAbortFired=true and throwing from withTimeout. The catch block
-      // then suspends at `await lastDeliveryPromise` (deliverBarrier pending).
-      await vi.runAllTimersAsync();
+      // Advance only enough to fire the turn timeout (default 600 s via
+      // resolveAgentTimeoutMs with no config override). Using advanceTimersByTimeAsync
+      // rather than runAllTimersAsync is intentional: runAllTimersAsync would also
+      // fire the 5 s bounded-wait timer that the catch block registers
+      // (Promise.race([lastDeliveryPromise, setTimeout(5_000)])), causing the
+      // error reply to be sent before the in-flight delivery settles.
+      // By advancing exactly to the turn timeout we leave the 5 s safety timer
+      // unfired so that Promise.race can still resolve via lastDeliveryPromise.
+      const TURN_TIMEOUT_MS = 600_000;
+      await vi.advanceTimersByTimeAsync(TURN_TIMEOUT_MS);
 
-      // dispatchPromise is still pending because lastDeliveryPromise hasn't
-      // resolved. Resolve the barrier to let the in-flight delivery complete
-      // and unblock the catch path.
+      // dispatchPromise is still pending: the catch block is suspended inside
+      // Promise.race([lastDeliveryPromise, setTimeout(5_000)]) waiting for
+      // either the delivery or the 5 s safety timeout. Resolve the barrier now
+      // (within the 5 s window) so the race settles via lastDeliveryPromise.
       resolveDeliver();
 
       await dispatchPromise;
@@ -599,6 +606,65 @@ describe("tryDispatchAcpReply", () => {
       // The error reply (routed via routeReply when shouldRouteToOriginating)
       // must appear only after the in-flight tool delivery has settled.
       expect(routeReplyOrder).toEqual(["tool-start", "tool-done", "error"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sends timeout error reply even when in-flight delivery stalls beyond bounded wait", async () => {
+    // Regression guard for PR #36860 comment 2922136054: if the in-flight
+    // delivery promise never settles, the 5 s safety timer in
+    // Promise.race([lastDeliveryPromise, setTimeout(5_000)]) must unblock the
+    // catch path so the timeout error reply is still sent.
+    vi.useFakeTimers();
+    try {
+      setReadyAcpResolution();
+
+      // deliverBarrier is never resolved — simulates a stalled routed send.
+      const deliverBarrier = new Promise<void>(() => {});
+
+      const routeReplyOrder: string[] = [];
+      routeMocks.routeReply
+        .mockImplementationOnce(async () => {
+          routeReplyOrder.push("tool-start");
+          await deliverBarrier; // hangs forever
+          routeReplyOrder.push("tool-done");
+          return { ok: true, messageId: "live-tool" };
+        })
+        .mockImplementationOnce(async () => {
+          routeReplyOrder.push("error");
+          return { ok: true, messageId: "error-reply" };
+        });
+
+      managerMocks.runTurn.mockImplementationOnce(
+        async ({ onEvent }: { onEvent: (event: unknown) => Promise<void> }) => {
+          await onEvent({
+            type: "tool_call",
+            tag: "tool_call",
+            toolCallId: "tc-stall-1",
+            status: "in_progress",
+            title: "Stalling tool",
+            text: "Stalling tool (in_progress)",
+          });
+        },
+      );
+
+      const dispatchPromise = runDispatch({
+        bodyForAgent: "run stalling tool",
+        cfg: createLiveDeliveryConfig(),
+        shouldRouteToOriginating: true,
+      });
+
+      // Fire the turn timeout AND the 5 s safety timer in one shot.
+      // The stalled delivery never resolves, so Promise.race resolves via
+      // the safety timeout and the error reply is sent regardless.
+      await vi.runAllTimersAsync();
+
+      await dispatchPromise;
+
+      // "tool-done" never pushes because deliverBarrier is unresolved, but
+      // the error reply MUST still be delivered (safety timer unblocked the catch).
+      expect(routeReplyOrder).toEqual(["tool-start", "error"]);
     } finally {
       vi.useRealTimers();
     }

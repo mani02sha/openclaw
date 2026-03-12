@@ -434,8 +434,13 @@ export async function tryDispatchAcpReply(params: {
   } catch (err) {
     // Await any in-flight projector delivery before sending the timeout error
     // reply — prevents concurrent sends when the abort fires mid-delivery.
+    // Bound the wait to 5 s so that a stalled routed-send never prevents the
+    // error reply from being emitted (refs PR #36860 comment 2922136054).
     // refs review comment 2921919543 on PR #36860.
-    await lastDeliveryPromise;
+    await Promise.race([
+      lastDeliveryPromise,
+      new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
+    ]);
     await projector.flush(true);
     const acpError = toAcpRuntimeError({
       error: err,
