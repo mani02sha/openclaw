@@ -153,6 +153,7 @@ export class FeishuStreamingSession {
   private lastUpdateTime = 0;
   private pendingText: string | null = null;
   private updateThrottleMs = 100; // Throttle updates to max 10/sec
+  private finalDelivered = false; // Track if final content has been delivered
 
   constructor(client: Client, creds: Credentials, log?: (msg: string) => void) {
     this.client = client;
@@ -323,7 +324,9 @@ export class FeishuStreamingSession {
   }
 
   async close(finalText?: string): Promise<void> {
-    if (!this.state || this.closed) {
+    // If already closed and final was delivered, don't merge new content
+    // This prevents unrelated final replies from being merged (Issue #43704)
+    if (!this.state || (this.closed && this.finalDelivered)) {
       return;
     }
     this.closed = true;
@@ -338,6 +341,9 @@ export class FeishuStreamingSession {
       await this.updateCardContent(text);
       this.state.currentText = text;
     }
+    
+    // Mark that final content has been delivered
+    this.finalDelivered = true;
 
     // Close streaming mode
     this.state.sequence += 1;
