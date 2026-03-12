@@ -190,6 +190,7 @@ async function refreshGatewayServiceEnv(params: {
     // Don't throw here - fall through to runDaemonInstall as a fallback.
     // This ensures the service file still gets regenerated even if the updated
     // binary's install command fails (e.g., due to runtime/dependency issues).
+    break;
   }
 
   // Fallback: use the current CLI to regenerate the service file.
