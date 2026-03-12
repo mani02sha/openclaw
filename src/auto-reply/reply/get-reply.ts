@@ -117,6 +117,17 @@ export async function getReplyFromConfig(
   const typing = createTypingController({
     onReplyStart: opts?.onReplyStart,
     onCleanup: opts?.onTypingCleanup,
+    onTtlExpired: opts?.onTypingTtlExpired
+      ? () => {
+          // Resolve the return value so async handlers' rejections are caught
+          // and logged rather than becoming unhandled rejections at runtime.
+          Promise.resolve(opts.onTypingTtlExpired()).catch((err: unknown) => {
+            defaultRuntime.log?.(
+              `typing TTL handler failed: ${err instanceof Error ? err.message : String(err)}`,
+            );
+          });
+        }
+      : undefined,
     typingIntervalSeconds,
     silentToken: SILENT_REPLY_TOKEN,
     log: defaultRuntime.log,
