@@ -136,6 +136,11 @@ export type SessionConfig = {
    * into per-thread sessions. Only affects Slack today. Default: true.
    */
   threadIsolation?: boolean;
+  /**
+   * When false, non-DM channels share the agent's main session instead of
+   * per-channel sessions. DM scoping is unaffected. Default: true.
+   */
+  channelIsolation?: boolean;
   /** Automatic session store maintenance (pruning, capping, file rotation). */
   maintenance?: SessionMaintenanceConfig;
 };
