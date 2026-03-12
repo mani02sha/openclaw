@@ -819,6 +819,18 @@ function isJsonApiInternalServerError(raw: string): boolean {
   return value.includes('"type":"api_error"') && value.includes("internal server error");
 }
 
+function isStreamingProviderServerError(raw: string): boolean {
+  if (!raw) {
+    return false;
+  }
+  const value = raw.toLowerCase();
+  if (value.includes('"type":"server_error"') || value.includes('"code":"server_error"')) {
+    return true;
+  }
+  // Some providers surface the type as flattened text instead of a structured payload.
+  return /\bserver_error\b/.test(value);
+}
+
 export function parseImageDimensionError(raw: string): {
   maxDimensionPx?: number;
   messageIndex?: number;
@@ -981,11 +993,18 @@ export function classifyFailoverReason(raw: string): FailoverReason | null {
   if (isTimeoutErrorMessage(raw)) {
     return "timeout";
   }
+  // OAuth refresh wrappers can include provider payloads with `server_error`.
+  // Keep auth classification ahead of the generic streaming server_error fallback.
   if (isAuthPermanentErrorMessage(raw)) {
     return "auth_permanent";
   }
   if (isAuthErrorMessage(raw)) {
     return "auth";
+  }
+  if (isStreamingProviderServerError(raw)) {
+    // Treat provider-declared server_error as transient provider overload so
+    // auth-profile cooldown + overload backoff policy can engage.
+    return "overloaded";
   }
   return null;
 }
