@@ -118,10 +118,6 @@ export async function buildMediaUnderstandingRegistryAsync(
   return buildMediaUnderstandingRegistry(overrides);
 }
 
-export function invalidateMediaProviderCache(): void {
-  // No-op: caching removed
-}
-
 export function getMediaUnderstandingProvider(
   id: string,
   registry: Map<string, MediaUnderstandingProvider>,

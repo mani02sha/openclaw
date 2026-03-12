@@ -55,10 +55,6 @@ export async function buildTtsProviderRegistryAsync(
   return buildTtsProviderRegistry(overrides);
 }
 
-export function invalidateTtsProviderCache(): void {
-  // No-op: caching removed
-}
-
 export function getTtsProvider(id: string, registry: TtsProviderRegistry): TtsProvider | undefined {
   return registry.get(id.toLowerCase());
 }

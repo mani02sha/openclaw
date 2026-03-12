@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   buildTtsProviderRegistry,
   getTtsProvider,
-  invalidateTtsProviderCache,
   type TtsProvider,
   type TtsProviderRegistry,
 } from "./providers.js";
@@ -72,11 +71,6 @@ describe("TtsProviderRegistry", () => {
       };
       const registry1 = buildTtsProviderRegistry({ test1: mockProvider1 });
       expect(registry1.get("test1")).toBe(mockProvider1);
-
-      invalidateTtsProviderCache();
-
-      const registry2 = buildTtsProviderRegistry({});
-      expect(registry2.size).toBe(0);
     });
   });
 });
