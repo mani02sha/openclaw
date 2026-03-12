@@ -446,6 +446,12 @@ importers:
 
   extensions/open-prose: {}
 
+  extensions/pilot:
+    dependencies:
+      zod:
+        specifier: ^4.3.6
+        version: 4.3.6
+
   extensions/signal: {}
 
   extensions/slack: {}
