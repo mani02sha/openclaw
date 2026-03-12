@@ -1111,6 +1111,7 @@
                   "providers/glm",
                   "providers/minimax",
                   "providers/moonshot",
+                  "providers/modelscope",
                   "providers/mistral",
                   "providers/nvidia",
                   "providers/ollama",
