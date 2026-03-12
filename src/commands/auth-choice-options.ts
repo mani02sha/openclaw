@@ -193,8 +193,8 @@ const AUTH_CHOICE_GROUP_DEFS: {
   },
   {
     value: "model-hub",
-    label: "Model Hub",
-    hint: "API key",
+    label: "Model Hub(中国大陆代理聚合)",
+    hint: "API key(Aggregated)",
     choices: ["model-hub-api-key"],
   },
   {

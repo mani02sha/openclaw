@@ -24,7 +24,7 @@ export const MODEL_HUB_STATIC_CATALOG: ModelDefinitionConfig[] = [
     maxTokens: 65_536,
     cost: MODEL_HUB_DEFAULT_COST,
     reasoning: false,
-    input: ["text", "image"],
+    input: ["text"],
   },
   {
     id: "gpt-4.1",
@@ -33,7 +33,7 @@ export const MODEL_HUB_STATIC_CATALOG: ModelDefinitionConfig[] = [
     maxTokens: 32_768,
     cost: MODEL_HUB_DEFAULT_COST,
     reasoning: false,
-    input: ["text", "image"],
+    input: ["text"],
   },
   {
     id: "claude-sonnet-4-20250514",
@@ -42,6 +42,6 @@ export const MODEL_HUB_STATIC_CATALOG: ModelDefinitionConfig[] = [
     maxTokens: 16_384,
     cost: MODEL_HUB_DEFAULT_COST,
     reasoning: false,
-    input: ["text", "image"],
+    input: ["text"],
   },
 ];

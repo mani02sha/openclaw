@@ -35,12 +35,24 @@ export async function discoverModelHubModels(apiKey?: string): Promise<ModelDefi
       return MODEL_HUB_STATIC_CATALOG;
     }
 
-    const body = (await response.json()) as { data?: Array<{ id: string; owned_by?: string }> };
+    const body = (await response.json()) as {
+      data?: Array<{ id: string; owned_by?: string; supported_endpoint_types?: string[] }>;
+    };
     if (!body.data || body.data.length === 0) {
       return MODEL_HUB_STATIC_CATALOG;
     }
 
-    const discoveredModels: ModelDefinitionConfig[] = body.data.map((m) => {
+    // Only keep models that support OpenAI-compatible endpoints.
+    const SUPPORTED_TYPES = new Set(["openai", "openai-responses"]);
+    const compatibleModels = body.data.filter((m) =>
+      m.supported_endpoint_types?.some((t) => SUPPORTED_TYPES.has(t)),
+    );
+
+    if (compatibleModels.length === 0) {
+      return MODEL_HUB_STATIC_CATALOG;
+    }
+
+    const discoveredModels: ModelDefinitionConfig[] = compatibleModels.map((m) => {
       // Prefer static catalog metadata for known models (better context windows/limits).
       const staticMatch = MODEL_HUB_STATIC_CATALOG.find((s) => s.id === m.id);
       if (staticMatch) {
@@ -53,7 +65,7 @@ export async function discoverModelHubModels(apiKey?: string): Promise<ModelDefi
         maxTokens: 16_384,
         cost: MODEL_HUB_DEFAULT_COST,
         reasoning: /\bo[134]\b/.test(m.id),
-        input: ["text", "image"] as Array<"text" | "image">,
+        input: ["text"] as Array<"text" | "image">,
       };
     });
 

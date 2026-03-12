@@ -55,10 +55,6 @@ Common models include:
 - `gpt-4.1`
 - `claude-sonnet-4-20250514`
 
-## Media understanding
-
-Model Hub supports image understanding through the OpenAI-compatible API.
-
 ## Notes
 
 - Model Hub is an aggregated provider; per-model costs vary and are set to zero in OpenClaw's cost tracking.
