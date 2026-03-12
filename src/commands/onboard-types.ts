@@ -53,6 +53,7 @@ export type AuthChoice =
   | "qianfan-api-key"
   | "modelstudio-api-key-cn"
   | "modelstudio-api-key"
+  | "model-hub-api-key"
   | "custom-api-key"
   | "skip";
 export type AuthChoiceGroupId =
@@ -84,6 +85,7 @@ export type AuthChoiceGroupId =
   | "xai"
   | "volcengine"
   | "byteplus"
+  | "model-hub"
   | "custom";
 export type GatewayAuthChoice = "token" | "password";
 export type ResetScope = "config" | "config+creds+sessions" | "full";
@@ -144,6 +146,7 @@ export type OnboardOptions = {
   qianfanApiKey?: string;
   modelstudioApiKeyCn?: string;
   modelstudioApiKey?: string;
+  modelHubApiKey?: string;
   customBaseUrl?: string;
   customApiKey?: string;
   customModelId?: string;

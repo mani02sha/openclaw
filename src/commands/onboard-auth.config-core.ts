@@ -32,9 +32,15 @@ import type { OpenClawConfig } from "../config/config.js";
 import type { ModelApi } from "../config/types.models.js";
 import { KILOCODE_BASE_URL } from "../providers/kilocode-shared.js";
 import {
+  MODEL_HUB_BASE_URL,
+  MODEL_HUB_DEFAULT_COST,
+  MODEL_HUB_STATIC_CATALOG,
+} from "../providers/model-hub-shared.js";
+import {
   HUGGINGFACE_DEFAULT_MODEL_REF,
   KILOCODE_DEFAULT_MODEL_REF,
   MISTRAL_DEFAULT_MODEL_REF,
+  MODEL_HUB_DEFAULT_MODEL_REF,
   OPENROUTER_DEFAULT_MODEL_REF,
   TOGETHER_DEFAULT_MODEL_REF,
   XIAOMI_DEFAULT_MODEL_REF,
@@ -665,4 +671,28 @@ export function applyModelStudioConfig(cfg: OpenClawConfig): OpenClawConfig {
 export function applyModelStudioConfigCn(cfg: OpenClawConfig): OpenClawConfig {
   const next = applyModelStudioProviderConfigCn(cfg);
   return applyAgentDefaultModelPrimary(next, MODELSTUDIO_DEFAULT_MODEL_REF);
+}
+
+export function applyModelHubProviderConfig(cfg: OpenClawConfig): OpenClawConfig {
+  const models = { ...cfg.agents?.defaults?.models };
+  models[MODEL_HUB_DEFAULT_MODEL_REF] = {
+    ...models[MODEL_HUB_DEFAULT_MODEL_REF],
+    alias: models[MODEL_HUB_DEFAULT_MODEL_REF]?.alias ?? "Model Hub",
+  };
+
+  return applyProviderConfigWithModelCatalog(cfg, {
+    agentModels: models,
+    providerId: "model-hub",
+    api: "openai-completions",
+    baseUrl: MODEL_HUB_BASE_URL,
+    catalogModels: MODEL_HUB_STATIC_CATALOG.map((m) => ({
+      ...m,
+      cost: m.cost ?? MODEL_HUB_DEFAULT_COST,
+    })),
+  });
+}
+
+export function applyModelHubConfig(cfg: OpenClawConfig): OpenClawConfig {
+  const next = applyModelHubProviderConfig(cfg);
+  return applyAgentDefaultModelPrimary(next, MODEL_HUB_DEFAULT_MODEL_REF);
 }
