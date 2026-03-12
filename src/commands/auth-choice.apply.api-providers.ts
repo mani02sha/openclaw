@@ -84,7 +84,11 @@ import {
   applyModelStudioConfigCn,
   applyModelStudioProviderConfig,
   applyModelStudioProviderConfigCn,
+  applyModelHubConfig,
+  applyModelHubProviderConfig,
   setModelStudioApiKey,
+  setModelHubApiKey,
+  MODEL_HUB_DEFAULT_MODEL_REF,
 } from "./onboard-auth.js";
 import type { AuthChoice, SecretInputMode } from "./onboard-types.js";
 import { OPENCODE_GO_DEFAULT_MODEL_REF } from "./opencode-go-model-default.js";
@@ -111,6 +115,7 @@ const API_KEY_TOKEN_PROVIDER_AUTH_CHOICE: Record<string, AuthChoice> = {
   "opencode-go": "opencode-go",
   kilocode: "kilocode-api-key",
   qianfan: "qianfan-api-key",
+  "model-hub": "model-hub-api-key",
 };
 
 const ZAI_AUTH_CHOICE_ENDPOINT: Partial<
@@ -378,6 +383,18 @@ const SIMPLE_API_KEY_PROVIDER_FLOWS: Partial<Record<AuthChoice, SimpleApiKeyProv
     applyProviderConfig: applySyntheticProviderConfig,
     normalize: (value) => String(value ?? "").trim(),
     validate: (value) => (String(value ?? "").trim() ? undefined : "Required"),
+  },
+  "model-hub-api-key": {
+    provider: "model-hub",
+    profileId: "model-hub:default",
+    expectedProviders: ["model-hub"],
+    envLabel: "MODEL_HUB_API_KEY",
+    promptMessage: "Enter Model Hub API key",
+    setCredential: setModelHubApiKey,
+    defaultModel: MODEL_HUB_DEFAULT_MODEL_REF,
+    applyDefaultConfig: applyModelHubConfig,
+    applyProviderConfig: applyModelHubProviderConfig,
+    noteDefault: MODEL_HUB_DEFAULT_MODEL_REF,
   },
 };
 

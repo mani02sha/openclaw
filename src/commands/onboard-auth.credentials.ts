@@ -538,3 +538,17 @@ export async function setKilocodeApiKey(
     agentDir: resolveAuthAgentDir(agentDir),
   });
 }
+
+export const MODEL_HUB_DEFAULT_MODEL_REF = "model-hub/gemini-3-flash-preview";
+
+export function setModelHubApiKey(
+  key: SecretInput,
+  agentDir?: string,
+  options?: ApiKeyStorageOptions,
+) {
+  upsertAuthProfile({
+    profileId: "model-hub:default",
+    credential: buildApiKeyCredential("model-hub", key, undefined, options),
+    agentDir: resolveAuthAgentDir(agentDir),
+  });
+}
