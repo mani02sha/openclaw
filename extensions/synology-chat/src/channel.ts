@@ -12,7 +12,7 @@ import {
 } from "openclaw/plugin-sdk/synology-chat";
 import { z } from "zod";
 import { listAccountIds, resolveAccount } from "./accounts.js";
-import { sendMessage, sendFileUrl } from "./client.js";
+import { sendMessage, sendFileUrl, chunkTextForSynology } from "./client.js";
 import { getSynologyRuntime } from "./runtime.js";
 import type { ResolvedSynologyChatAccount } from "./types.js";
 import { createWebhookHandler } from "./webhook-handler.js";
@@ -193,6 +193,8 @@ export function createSynologyChatPlugin() {
 
     outbound: {
       deliveryMode: "gateway" as const,
+      chunker: chunkTextForSynology,
+      chunkerMode: "text" as const,
       textChunkLimit: 2000,
 
       sendText: async ({ to, text, accountId, cfg }: any) => {
@@ -293,12 +295,28 @@ export function createSynologyChatPlugin() {
                 deliver: async (payload: { text?: string; body?: string }) => {
                   const text = payload?.text ?? payload?.body;
                   if (text) {
-                    await sendMessage(
-                      account.incomingUrl,
-                      text,
-                      sendUserId,
-                      account.allowInsecureSsl,
-                    );
+                    // The outbound chunker is only used for proactive sends, not
+                    // reply dispatching.  Chunk here to respect Synology Chat's
+                    // message-size limit (~2 000 chars).
+                    const chunks = chunkTextForSynology(text, 2000);
+                    for (let i = 0; i < chunks.length; i++) {
+                      // user_ids is required on every chunk — the chatbot API
+                      // (method=chatbot) returns error 800 "no target" without it.
+                      // This means N chunks = N push notifications, but that's an
+                      // inherent Synology Chat API limitation.
+                      const ok = await sendMessage(
+                        account.incomingUrl,
+                        chunks[i],
+                        sendUserId,
+                        account.allowInsecureSsl,
+                      );
+                      if (!ok) {
+                        log?.warn?.(
+                          `Chunk ${i + 1}/${chunks.length} failed for ${msg.from}, aborting remaining chunks`,
+                        );
+                        break;
+                      }
+                    }
                   }
                 },
                 onReplyStart: () => {
