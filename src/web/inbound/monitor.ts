@@ -411,9 +411,19 @@ export async function monitorWebInbox(options: {
 
       await maybeMarkInboundAsRead(inbound);
 
-      // If this is history/offline catch-up, mark read above but skip auto-reply.
+      // Baileys sends post-reconnect messages as "append" (history sync).
+      // Old append messages are stale catch-up and should be skipped after
+      // marking read above.  However, fresh messages that arrive during a
+      // brief reconnect window also come as "append" — process those
+      // normally so group (and DM) inbound is not silently dropped.  (#20952)
       if (upsert.type === "append") {
-        continue;
+        const APPEND_RECENT_GRACE_MS = 60_000;
+        const msgTsRaw = msg.messageTimestamp;
+        const msgTsNum = msgTsRaw != null ? Number(msgTsRaw) : NaN;
+        const msgTsMs = Number.isFinite(msgTsNum) ? msgTsNum * 1000 : 0;
+        if (msgTsMs < connectedAtMs - APPEND_RECENT_GRACE_MS) {
+          continue;
+        }
       }
 
       const enriched = await enrichInboundMessage(msg);

@@ -252,9 +252,11 @@ describe("web monitor inbox", () => {
     });
   });
 
-  it("handles append messages by marking them read but skipping auto-reply", async () => {
+  it("handles stale append messages by marking them read but skipping auto-reply", async () => {
     const { onMessage, listener, sock } = await openInboxMonitor();
 
+    // Use a stale timestamp (5 minutes ago) so the append recency check skips it.
+    const staleTs = nowSeconds() - 300;
     const upsert = {
       type: "append",
       messages: [
@@ -265,7 +267,7 @@ describe("web monitor inbox", () => {
             remoteJid: "999@s.whatsapp.net",
           },
           message: { conversation: "old message" },
-          messageTimestamp: nowSeconds(),
+          messageTimestamp: staleTs,
           pushName: "History Sender",
         },
       ],
