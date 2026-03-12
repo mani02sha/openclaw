@@ -15,6 +15,7 @@ import {
   applyAuthProfileConfig,
   applyCloudflareAiGatewayConfig,
   applyKilocodeConfig,
+  applyErnieConfig,
   applyQianfanConfig,
   applyModelStudioConfig,
   applyModelStudioConfigCn,
@@ -40,6 +41,7 @@ import {
   setAnthropicApiKey,
   setCloudflareAiGatewayConfig,
   setByteplusApiKey,
+  setErnieApiKey,
   setQianfanApiKey,
   setModelStudioApiKey,
   setGeminiApiKey,
@@ -479,6 +481,33 @@ export async function applyNonInteractiveAuthChoice(params: {
       mode: "api_key",
     });
     return applyPrimaryModel(nextConfig, "byteplus-plan/ark-code-latest");
+  }
+
+  if (authChoice === "ernie-api-key") {
+    const resolved = await resolveApiKey({
+      provider: "ernie",
+      cfg: baseConfig,
+      flagValue: opts.ernieApiKey,
+      flagName: "--ernie-api-key",
+      envVar: "ERNIE_API_KEY",
+      runtime,
+    });
+    if (!resolved) {
+      return null;
+    }
+    if (
+      !(await maybeSetResolvedApiKey(resolved, (value) =>
+        setErnieApiKey(value, undefined, apiKeyStorageOptions),
+      ))
+    ) {
+      return null;
+    }
+    nextConfig = applyAuthProfileConfig(nextConfig, {
+      profileId: "ernie:default",
+      provider: "ernie",
+      mode: "api_key",
+    });
+    return applyErnieConfig(nextConfig);
   }
 
   if (authChoice === "qianfan-api-key") {

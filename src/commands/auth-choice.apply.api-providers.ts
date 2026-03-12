@@ -24,6 +24,8 @@ import {
   applyKilocodeProviderConfig,
   applyQianfanConfig,
   applyQianfanProviderConfig,
+  applyErnieConfig,
+  applyErnieProviderConfig,
   applyKimiCodeConfig,
   applyKimiCodeProviderConfig,
   applyLitellmConfig,
@@ -54,6 +56,7 @@ import {
   KILOCODE_DEFAULT_MODEL_REF,
   LITELLM_DEFAULT_MODEL_REF,
   QIANFAN_DEFAULT_MODEL_REF,
+  ERNIE_DEFAULT_MODEL_REF,
   KIMI_CODING_MODEL_REF,
   MOONSHOT_DEFAULT_MODEL_REF,
   MISTRAL_DEFAULT_MODEL_REF,
@@ -64,6 +67,7 @@ import {
   XIAOMI_DEFAULT_MODEL_REF,
   setCloudflareAiGatewayConfig,
   setQianfanApiKey,
+  setErnieApiKey,
   setGeminiApiKey,
   setKilocodeApiKey,
   setLitellmApiKey,
@@ -111,6 +115,7 @@ const API_KEY_TOKEN_PROVIDER_AUTH_CHOICE: Record<string, AuthChoice> = {
   "opencode-go": "opencode-go",
   kilocode: "kilocode-api-key",
   qianfan: "qianfan-api-key",
+  ernie: "ernie-api-key",
 };
 
 const ZAI_AUTH_CHOICE_ENDPOINT: Partial<
@@ -313,6 +318,23 @@ const SIMPLE_API_KEY_PROVIDER_FLOWS: Partial<Record<AuthChoice, SimpleApiKeyProv
       "API key format: bce-v3/ALTAK-...",
     ].join("\n"),
     noteTitle: "QIANFAN",
+  },
+  "ernie-api-key": {
+    provider: "ernie",
+    profileId: "ernie:default",
+    expectedProviders: ["ernie"],
+    envLabel: "ERNIE_API_KEY",
+    promptMessage: "Enter ERNIE API key",
+    setCredential: setErnieApiKey,
+    defaultModel: ERNIE_DEFAULT_MODEL_REF,
+    applyDefaultConfig: applyErnieConfig,
+    applyProviderConfig: applyErnieProviderConfig,
+    noteDefault: ERNIE_DEFAULT_MODEL_REF,
+    noteMessage: [
+      "Get your API key at: https://console.bce.baidu.com/qianfan/ais/console/apiKey",
+      "ERNIE uses the Qianfan API endpoint",
+    ].join("\n"),
+    noteTitle: "ERNIE",
   },
   "kilocode-api-key": {
     provider: "kilocode",
