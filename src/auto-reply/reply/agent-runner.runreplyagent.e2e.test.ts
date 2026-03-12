@@ -26,6 +26,7 @@ type AgentRunParams = {
 };
 
 type EmbeddedRunParams = {
+  sessionFile?: string;
   prompt?: string;
   extraSystemPrompt?: string;
   memoryFlushWritePath?: string;
@@ -289,6 +290,39 @@ async function runReplyAgentWithBase(params: {
   });
 }
 
+const makeTranscriptMessageLine = (text: string) =>
+  `${JSON.stringify({
+    type: "message",
+    message: {
+      role: "user",
+      content: [{ type: "text", text }],
+    },
+  })}\n`;
+
+async function withTempSessionFile<T>(
+  seedText: string,
+  fn: (sessionFile: string, seeded: string) => Promise<T>,
+): Promise<T> {
+  const dir = await fs.mkdtemp(path.join(tmpdir(), "openclaw-heartbeat-sessionfile-"));
+  const sessionFile = path.join(dir, "session.jsonl");
+  const seeded = makeTranscriptMessageLine(seedText);
+  await fs.writeFile(sessionFile, seeded, "utf-8");
+  try {
+    return await fn(sessionFile, seeded);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function pathExists(filePath: string): Promise<boolean> {
+  try {
+    await fs.stat(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 describe("runReplyAgent heartbeat followup guard", () => {
   it("drops heartbeat runs when another run is active", async () => {
     const { run, typing } = createMinimalRun({
@@ -338,6 +372,154 @@ describe("runReplyAgent heartbeat followup guard", () => {
     } finally {
       persistSpy.mockRestore();
     }
+  });
+});
+
+describe("runReplyAgent heartbeat transcript isolation", () => {
+  it("writes normal run transcript updates to the live session file", async () => {
+    await withTempSessionFile("seed", async (sessionFile) => {
+      const appendedText = "normal transcript write";
+      state.runEmbeddedPiAgentMock.mockImplementationOnce(async (params: EmbeddedRunParams) => {
+        await fs.appendFile(
+          String(params.sessionFile),
+          makeTranscriptMessageLine(appendedText),
+          "utf-8",
+        );
+        return { payloads: [{ text: "ok" }], meta: {} };
+      });
+
+      const { run } = createMinimalRun({
+        opts: { isHeartbeat: false },
+        runOverrides: { sessionFile },
+      });
+
+      await run();
+
+      const liveRaw = await fs.readFile(sessionFile, "utf-8");
+      expect(liveRaw).toContain(appendedText);
+
+      const embeddedCall = state.runEmbeddedPiAgentMock.mock.calls.at(-1)?.[0] as
+        | EmbeddedRunParams
+        | undefined;
+      expect(embeddedCall?.sessionFile).toBe(sessionFile);
+    });
+  });
+
+  it("routes heartbeat transcript writes into a temporary clone instead of the live session file", async () => {
+    await withTempSessionFile("seed", async (sessionFile, seeded) => {
+      const appendedText = "Read HEARTBEAT.md and process exec completion";
+      state.runEmbeddedPiAgentMock.mockImplementationOnce(async (params: EmbeddedRunParams) => {
+        await fs.appendFile(
+          String(params.sessionFile),
+          makeTranscriptMessageLine(appendedText),
+          "utf-8",
+        );
+        return { payloads: [{ text: "ok" }], meta: {} };
+      });
+
+      const { run } = createMinimalRun({
+        opts: { isHeartbeat: true },
+        runOverrides: { sessionFile },
+      });
+
+      await run();
+
+      const liveRaw = await fs.readFile(sessionFile, "utf-8");
+      expect(liveRaw).toBe(seeded);
+      expect(liveRaw).not.toContain("HEARTBEAT.md");
+
+      const embeddedCall = state.runEmbeddedPiAgentMock.mock.calls.at(-1)?.[0] as
+        | EmbeddedRunParams
+        | undefined;
+      expect(embeddedCall?.sessionFile).toBeDefined();
+      expect(embeddedCall?.sessionFile).not.toBe(sessionFile);
+      expect(await pathExists(String(embeddedCall?.sessionFile))).toBe(false);
+    });
+  });
+
+  it("does not create heartbeat transcript clones for CLI providers", async () => {
+    await withTempSessionFile("seed", async (sessionFile, seeded) => {
+      const mkdtempSpy = vi.spyOn(fs, "mkdtemp").mockRejectedValueOnce(new Error("mkdtemp failed"));
+      const phases: string[] = [];
+      const off = onAgentEvent((evt) => {
+        const phase = typeof evt.data?.phase === "string" ? evt.data.phase : null;
+        if (evt.stream === "lifecycle" && phase) {
+          phases.push(phase);
+        }
+      });
+      state.runCliAgentMock.mockResolvedValueOnce({
+        payloads: [{ text: "ok" }],
+        meta: {},
+      });
+
+      try {
+        const { run } = createMinimalRun({
+          opts: { isHeartbeat: true },
+          runOverrides: {
+            sessionFile,
+            provider: "claude-cli",
+            model: "sonnet",
+          },
+        });
+
+        const result = await run();
+        const payload = Array.isArray(result)
+          ? (result[0] as { text?: string } | undefined)
+          : (result as { text?: string } | undefined);
+
+        expect(payload?.text).toBe("ok");
+        expect(await fs.readFile(sessionFile, "utf-8")).toBe(seeded);
+        expect(mkdtempSpy).not.toHaveBeenCalled();
+        expect(phases).toEqual(["start", "end"]);
+
+        const cliCall = state.runCliAgentMock.mock.calls.at(-1)?.[0] as
+          | { sessionFile?: string }
+          | undefined;
+        expect(cliCall?.sessionFile).toBe(sessionFile);
+      } finally {
+        off();
+        mkdtempSpy.mockRestore();
+      }
+    });
+  });
+
+  it("does not fail a successful embedded heartbeat run when clone cleanup fails", async () => {
+    await withTempSessionFile("seed", async (sessionFile, seeded) => {
+      const realRm = fs.rm.bind(fs);
+      const rmSpy = vi.spyOn(fs, "rm").mockImplementation(async (target, options) => {
+        if (String(target).includes("openclaw-heartbeat-session-")) {
+          throw new Error("cleanup failed");
+        }
+        return await realRm(target, options);
+      });
+      const globals = await import("../../globals.js");
+      const logVerboseSpy = vi.spyOn(globals, "logVerbose").mockImplementation(() => {});
+      state.runEmbeddedPiAgentMock.mockResolvedValueOnce({
+        payloads: [{ text: "ok" }],
+        meta: {},
+      });
+
+      try {
+        const { run } = createMinimalRun({
+          opts: { isHeartbeat: true },
+          runOverrides: { sessionFile },
+        });
+
+        const result = await run();
+        const payload = Array.isArray(result)
+          ? (result[0] as { text?: string } | undefined)
+          : (result as { text?: string } | undefined);
+
+        expect(payload?.text).toBe("ok");
+        expect(await fs.readFile(sessionFile, "utf-8")).toBe(seeded);
+        expect(logVerboseSpy).toHaveBeenCalledWith(
+          expect.stringContaining("heartbeat session clone cleanup failed (embedded)"),
+        );
+      } finally {
+        logVerboseSpy.mockRestore();
+        rmSpy.mockRestore();
+      }
+    });
   });
 });
 
