@@ -12,8 +12,9 @@ import {
   resolveResponsePrefixTemplate,
   type ResponsePrefixContext,
 } from "./response-prefix-template.js";
+import { hasSuspiciousReplyLeakage } from "./suspicious-reply.js";
 
-export type NormalizeReplySkipReason = "empty" | "silent" | "heartbeat";
+export type NormalizeReplySkipReason = "empty" | "silent" | "heartbeat" | "suspicious";
 
 export type NormalizeReplyOptions = {
   responsePrefix?: string;
@@ -78,6 +79,13 @@ export function normalizeReplyPayload(
 
   if (text) {
     text = sanitizeUserFacingText(text, { errorContext: Boolean(payload.isError) });
+  }
+  if (text && hasSuspiciousReplyLeakage(text)) {
+    if (!hasMedia && !hasChannelData) {
+      opts.onSkip?.("suspicious");
+      return null;
+    }
+    text = "";
   }
   if (!text?.trim() && !hasMedia && !hasChannelData) {
     opts.onSkip?.("empty");
