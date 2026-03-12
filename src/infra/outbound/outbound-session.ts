@@ -115,6 +115,7 @@ function buildBaseSessionKey(params: {
     peer: params.peer,
     dmScope: params.cfg.session?.dmScope ?? "main",
     identityLinks: params.cfg.session?.identityLinks,
+    channelIsolation: params.cfg.session?.channelIsolation,
   });
 }
 
@@ -219,6 +220,7 @@ async function resolveSlackSession(
   const threadKeys = resolveThreadSessionKeys({
     baseSessionKey,
     threadId,
+    useSuffix: params.cfg.session?.threadIsolation ?? true,
   });
   return {
     sessionKey: threadKeys.sessionKey,

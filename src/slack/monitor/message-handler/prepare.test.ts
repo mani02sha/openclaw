@@ -503,6 +503,209 @@ describe("slack prepareSlackMessage inbound contract", () => {
     expect(replies).toHaveBeenCalledTimes(1);
   });
 
+  // ── threadIsolation: false ─────────────────────────────────────────
+  // When session.threadIsolation is false, threads reuse the parent session
+  // key but still get per-thread history/starter context via threadTs.
+
+  function createThreadIsolationOffCtx(params: { cfg: OpenClawConfig; replies: unknown }) {
+    const ctx = createInboundSlackCtx({
+      cfg: params.cfg,
+      appClient: { conversations: { replies: params.replies } } as App["client"],
+      defaultRequireMention: false,
+      replyToMode: "all",
+    });
+    // Disable thread isolation so threads share the parent session
+    ctx.threadIsolation = false;
+    return ctx;
+  }
+
+  it("does not append :thread: suffix when threadIsolation is false", async () => {
+    const { storePath } = makeTmpStorePath();
+    const replies = vi.fn().mockResolvedValueOnce({
+      messages: [{ text: "starter", user: "U2", ts: "100.000" }],
+    });
+    const ctx = createThreadIsolationOffCtx({
+      cfg: {
+        session: { store: storePath },
+        channels: { slack: { enabled: true, replyToMode: "all", groupPolicy: "open" } },
+      } as OpenClawConfig,
+      replies,
+    });
+    ctx.resolveUserName = async () => ({ name: "Alice" });
+    ctx.resolveChannelName = async () => ({ name: "general", type: "channel" });
+
+    const prepared = await prepareThreadMessage(ctx, {
+      text: "reply in thread",
+      ts: "101.000",
+    });
+
+    expect(prepared).toBeTruthy();
+    // Session key should NOT contain :thread: when isolation is off
+    expect(prepared!.ctxPayload.SessionKey).not.toContain(":thread:");
+  });
+
+  it("uses unique historyKey per threadTs when threadIsolation is false", async () => {
+    const { storePath } = makeTmpStorePath();
+    const repliesA = vi.fn().mockResolvedValueOnce({
+      messages: [{ text: "starter A", user: "U2", ts: "100.000" }],
+    });
+    const repliesB = vi.fn().mockResolvedValueOnce({
+      messages: [{ text: "starter B", user: "U2", ts: "200.000" }],
+    });
+
+    const cfg = {
+      session: { store: storePath },
+      channels: { slack: { enabled: true, replyToMode: "all", groupPolicy: "open" } },
+    } as OpenClawConfig;
+
+    const ctxA = createThreadIsolationOffCtx({ cfg, replies: repliesA });
+    ctxA.resolveUserName = async () => ({ name: "Alice" });
+    ctxA.resolveChannelName = async () => ({ name: "general", type: "channel" });
+
+    const ctxB = createThreadIsolationOffCtx({ cfg, replies: repliesB });
+    ctxB.resolveUserName = async () => ({ name: "Alice" });
+    ctxB.resolveChannelName = async () => ({ name: "general", type: "channel" });
+
+    const preparedA = await prepareThreadMessage(ctxA, {
+      text: "reply A",
+      ts: "101.000",
+      thread_ts: "100.000",
+    });
+    const preparedB = await prepareThreadMessage(ctxB, {
+      text: "reply B",
+      ts: "201.000",
+      thread_ts: "200.000",
+    });
+
+    expect(preparedA).toBeTruthy();
+    expect(preparedB).toBeTruthy();
+    // Both share the same session key (no :thread: suffix)
+    expect(preparedA!.ctxPayload.SessionKey).toBe(preparedB!.ctxPayload.SessionKey);
+    // But historyKeys must differ so they don't share history buckets
+    expect(preparedA!.historyKey).not.toBe(preparedB!.historyKey);
+    // historyKey must be channel-prefixed to prevent cross-channel collisions
+    expect(preparedA!.historyKey).toBe("C123:100.000");
+    expect(preparedB!.historyKey).toBe("C123:200.000");
+  });
+
+  it("still injects thread starter and history when session exists and threadIsolation is false", async () => {
+    const { storePath } = makeTmpStorePath();
+    const cfg = {
+      session: { store: storePath },
+      channels: { slack: { enabled: true, replyToMode: "all", groupPolicy: "open" } },
+    } as OpenClawConfig;
+    // Pre-create a session entry to simulate an existing session
+    const route = resolveAgentRoute({
+      cfg,
+      channel: "slack",
+      accountId: "default",
+      teamId: "T1",
+      peer: { kind: "channel", id: "C123" },
+    });
+    // With threadIsolation off, the session key is the base key (no :thread: suffix)
+    const sessionKey = resolveThreadSessionKeys({
+      baseSessionKey: route.sessionKey,
+      threadId: "300.000",
+      useSuffix: false,
+    }).sessionKey;
+    fs.writeFileSync(
+      storePath,
+      JSON.stringify({ [sessionKey]: { updatedAt: Date.now() } }, null, 2),
+    );
+
+    const replies = vi
+      .fn()
+      .mockResolvedValueOnce({
+        messages: [{ text: "parent message", user: "U2", ts: "300.000" }],
+      })
+      .mockResolvedValueOnce({
+        messages: [
+          { text: "parent message", user: "U2", ts: "300.000" },
+          { text: "old reply", user: "U1", ts: "300.500" },
+          { text: "new reply", user: "U1", ts: "301.000" },
+        ],
+        response_metadata: { next_cursor: "" },
+      });
+
+    const ctx = createThreadIsolationOffCtx({ cfg, replies });
+    ctx.resolveUserName = async (id: string) => ({
+      name: id === "U1" ? "Alice" : "Bob",
+    });
+    ctx.resolveChannelName = async () => ({ name: "general", type: "channel" });
+
+    const prepared = await prepareThreadMessage(ctx, {
+      text: "new reply",
+      ts: "301.000",
+      thread_ts: "300.000",
+    });
+
+    expect(prepared).toBeTruthy();
+    // Thread starter should always be injected when isolation is off,
+    // even though the session already exists
+    expect(prepared!.ctxPayload.ThreadStarterBody).toContain("parent message");
+    // IsFirstThreadTurn should be set since the thread hasn't had its own
+    // previous activity marker
+    expect(prepared!.ctxPayload.IsFirstThreadTurn).toBe(true);
+    // Thread history should be fetched even with existing session
+    expect(prepared!.ctxPayload.ThreadHistoryBody).toContain("old reply");
+  });
+
+  it("skips first-turn injection on subsequent turns to the same thread when threadIsolation is false", async () => {
+    const { storePath } = makeTmpStorePath();
+    const cfg = {
+      session: { store: storePath },
+      channels: { slack: { enabled: true, replyToMode: "all", groupPolicy: "open" } },
+    } as OpenClawConfig;
+
+    const replies = vi
+      .fn()
+      // First turn: starter lookup + history fetch
+      .mockResolvedValueOnce({
+        messages: [{ text: "starter msg", user: "U2", ts: "400.000" }],
+      })
+      .mockResolvedValueOnce({
+        messages: [
+          { text: "starter msg", user: "U2", ts: "400.000" },
+          { text: "first reply", user: "U1", ts: "401.000" },
+        ],
+        response_metadata: { next_cursor: "" },
+      })
+      // Second turn: starter lookup only (history should be skipped)
+      .mockResolvedValueOnce({
+        messages: [{ text: "starter msg", user: "U2", ts: "400.000" }],
+      });
+
+    // Use the same ctx instance so seenThreadIds persists between calls
+    const ctx = createThreadIsolationOffCtx({ cfg, replies });
+    ctx.resolveUserName = async (id: string) => ({
+      name: id === "U1" ? "Alice" : "Bob",
+    });
+    ctx.resolveChannelName = async () => ({ name: "general", type: "channel" });
+
+    // First turn to thread 400.000
+    const first = await prepareThreadMessage(ctx, {
+      text: "first reply",
+      ts: "401.000",
+      thread_ts: "400.000",
+    });
+    expect(first).toBeTruthy();
+    expect(first!.ctxPayload.IsFirstThreadTurn).toBe(true);
+    expect(first!.ctxPayload.ThreadStarterBody).toContain("starter msg");
+
+    // Second turn to the SAME thread — should NOT be first turn
+    const second = await prepareThreadMessage(ctx, {
+      text: "second reply",
+      ts: "402.000",
+      thread_ts: "400.000",
+    });
+    expect(second).toBeTruthy();
+    expect(second!.ctxPayload.IsFirstThreadTurn).toBeUndefined();
+    expect(second!.ctxPayload.ThreadStarterBody).toBeUndefined();
+    // replies called 2 times total:
+    // turn 1: starter lookup + history fetch; turn 2: starter cached, history skipped
+    expect(replies).toHaveBeenCalledTimes(2);
+  });
+
   it("includes thread_ts and parent_user_id metadata in thread replies", async () => {
     const message = createSlackMessage({
       text: "this is a reply",
@@ -614,6 +817,7 @@ describe("prepareSlackMessage sender prefix", () => {
       replyToMode: "off",
       threadHistoryScope: "channel",
       threadInheritParent: false,
+      threadIsolation: true,
       slashCommand: params.slashCommand,
       textLimit: 2000,
       ackReactionScope: "off",

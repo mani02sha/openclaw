@@ -296,10 +296,20 @@ function resolveSlackRoutingContext(params: {
     baseSessionKey: route.sessionKey,
     threadId: canonicalThreadId,
     parentSessionKey: canonicalThreadId && ctx.threadInheritParent ? route.sessionKey : undefined,
+    useSuffix: ctx.threadIsolation,
   });
   const sessionKey = threadKeys.sessionKey;
+  // When thread isolation is disabled, key history off channel:threadTs so threads
+  // don't share the same history bucket on the now-shared session key.
+  // The channel prefix prevents collisions when channelIsolation is also off.
   const historyKey =
-    isThreadReply && ctx.threadHistoryScope === "thread" ? sessionKey : message.channel;
+    isThreadReply && ctx.threadHistoryScope === "thread"
+      ? ctx.threadIsolation
+        ? sessionKey
+        : threadTs
+          ? `${message.channel}:${threadTs}`
+          : sessionKey
+      : message.channel;
 
   return {
     route,
@@ -705,11 +715,26 @@ export async function prepareSlackMessage(params: {
     // Preserve thread context for routed tool notifications.
     MessageThreadId: threadContext.messageThreadId,
     ParentSessionKey: threadKeys.parentSessionKey,
-    // Only include thread starter body for NEW sessions (existing sessions already have it in their transcript)
-    ThreadStarterBody: !threadSessionPreviousTimestamp ? threadStarterBody : undefined,
+    // Include thread starter body on the first encounter of each thread.
+    // When isolation is off, use seenThreadIds (shared session timestamp is unreliable).
+    // Channel-prefixed key prevents collisions when channelIsolation is also off.
+    // When isolation is on, use threadSessionPreviousTimestamp as before.
+    ThreadStarterBody: !ctx.threadIsolation
+      ? threadTs && !ctx.seenThreadIds.has(`${message.channel}:${threadTs}`)
+        ? threadStarterBody
+        : undefined
+      : !threadSessionPreviousTimestamp
+        ? threadStarterBody
+        : undefined,
     ThreadHistoryBody: threadHistoryBody,
     IsFirstThreadTurn:
-      isThreadReply && threadTs && !threadSessionPreviousTimestamp ? true : undefined,
+      isThreadReply &&
+      threadTs &&
+      (!ctx.threadIsolation
+        ? !ctx.seenThreadIds.has(`${message.channel}:${threadTs}`)
+        : !threadSessionPreviousTimestamp)
+        ? true
+        : undefined,
     ThreadLabel: threadLabel,
     Timestamp: message.ts ? Math.round(Number(message.ts) * 1000) : undefined,
     WasMentioned: isRoomish ? effectiveWasMentioned : undefined,
@@ -729,6 +754,21 @@ export async function prepareSlackMessage(params: {
     OriginatingTo: slackTo,
     NativeChannelId: message.channel,
   }) satisfies FinalizedMsgContext;
+
+  // Mark this thread as seen so subsequent turns skip first-turn work
+  // (thread starter injection, history fetch, IsFirstThreadTurn flag).
+  // Only for actual thread replies — parent messages with thread_ts === ts
+  // shouldn't be marked since they weren't processed as thread context.
+  // Channel-prefixed to prevent collisions when channelIsolation is also off.
+  if (isThreadReply && threadTs && !ctx.threadIsolation) {
+    // Evict oldest entry at 500 to prevent unbounded growth in long-running sessions.
+    // Set preserves insertion order, so values().next() yields the oldest entry.
+    if (ctx.seenThreadIds.size >= 500) {
+      ctx.seenThreadIds.delete(ctx.seenThreadIds.values().next().value!);
+    }
+    ctx.seenThreadIds.add(`${message.channel}:${threadTs}`);
+  }
+
   const pinnedMainDmOwner = isDirectMessage
     ? resolvePinnedMainDmOwnerFromAllowlist({
         dmScope: cfg.session?.dmScope,
