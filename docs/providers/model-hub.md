@@ -57,7 +57,7 @@ Common models include:
 
 ## Media understanding
 
-Model Hub supports image and audio understanding through the OpenAI-compatible API.
+Model Hub supports image understanding through the OpenAI-compatible API.
 
 ## Notes
 

@@ -25,14 +25,10 @@ export async function discoverModelHubModels(apiKey?: string): Promise<ModelDefi
   }
 
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), DISCOVERY_TIMEOUT_MS);
-
     const response = await fetch(`${MODEL_HUB_BASE_URL}/models`, {
       headers: { Authorization: `Bearer ${apiKey}` },
-      signal: controller.signal,
+      signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
     });
-    clearTimeout(timer);
 
     if (!response.ok) {
       logger.warn(`Model Hub discovery returned ${response.status}; using static catalog`);
@@ -44,15 +40,32 @@ export async function discoverModelHubModels(apiKey?: string): Promise<ModelDefi
       return MODEL_HUB_STATIC_CATALOG;
     }
 
-    return body.data.map((m) => ({
-      id: m.id,
-      name: m.id,
-      contextWindow: 128_000,
-      maxTokens: 16_384,
-      cost: MODEL_HUB_DEFAULT_COST,
-      reasoning: /\bo[134]\b/.test(m.id),
-      input: ["text", "image"] as Array<"text" | "image">,
-    }));
+    const discoveredModels: ModelDefinitionConfig[] = body.data.map((m) => {
+      // Prefer static catalog metadata for known models (better context windows/limits).
+      const staticMatch = MODEL_HUB_STATIC_CATALOG.find((s) => s.id === m.id);
+      if (staticMatch) {
+        return staticMatch;
+      }
+      return {
+        id: m.id,
+        name: m.id,
+        contextWindow: 128_000,
+        maxTokens: 16_384,
+        cost: MODEL_HUB_DEFAULT_COST,
+        reasoning: /\bo[134]\b/.test(m.id),
+        input: ["text", "image"] as Array<"text" | "image">,
+      };
+    });
+
+    // Append any static catalog models not found in the discovered set.
+    const discoveredIds = new Set(discoveredModels.map((m) => m.id));
+    for (const staticModel of MODEL_HUB_STATIC_CATALOG) {
+      if (!discoveredIds.has(staticModel.id)) {
+        discoveredModels.push(staticModel);
+      }
+    }
+
+    return discoveredModels;
   } catch (err: unknown) {
     logger.warn(`Model Hub discovery failed; using static catalog: ${String(err)}`);
     return MODEL_HUB_STATIC_CATALOG;
