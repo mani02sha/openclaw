@@ -336,19 +336,52 @@ export async function spawnSubagentDirect(
   );
   const targetAgentId = requestedAgentId ? normalizeAgentId(requestedAgentId) : requesterAgentId;
   if (targetAgentId !== requesterAgentId) {
-    const allowAgents = resolveAgentConfig(cfg, requesterAgentId)?.subagents?.allowAgents ?? [];
+    const requesterConfig = resolveAgentConfig(cfg, requesterAgentId);
+    const allowAgentsRaw = requesterConfig?.subagents?.allowAgents;
+    const allowAgents = allowAgentsRaw ?? [];
     const allowAny = allowAgents.some((value) => value.trim() === "*");
     const normalizedTargetId = targetAgentId.toLowerCase();
+    // When allowAgents is not configured (undefined), allow all configured agents
+    // so they are discoverable out-of-the-box — but only when the requester
+    // agent itself has a config entry.  Unknown/unconfigured requesters must
+    // not receive implicit allow.
+    const configuredIds = Array.isArray(cfg.agents?.list)
+      ? cfg.agents.list.map((entry) => normalizeAgentId(entry.id).toLowerCase())
+      : [];
+    const implicitAllow =
+      allowAgentsRaw === undefined &&
+      requesterConfig !== undefined &&
+      configuredIds.includes(normalizedTargetId);
     const allowSet = new Set(
       allowAgents
         .filter((value) => value.trim() && value.trim() !== "*")
         .map((value) => normalizeAgentId(value).toLowerCase()),
     );
-    if (!allowAny && !allowSet.has(normalizedTargetId)) {
-      const allowedText = allowSet.size > 0 ? Array.from(allowSet).join(", ") : "none";
+    if (implicitAllow) {
+      console.warn(
+        `[subagent-spawn] No explicit allowAgents configured for "${requesterAgentId}" — implicitly allowing spawn of configured agent "${normalizedTargetId}". Set subagents.allowAgents to restrict access.`,
+      );
+    }
+    if (!allowAny && !implicitAllow && !allowSet.has(normalizedTargetId)) {
+      // Only reveal the allowlist to configured requesters to avoid
+      // agent inventory disclosure to unknown/unconfigured callers (CWE-200).
+      const canRevealAllowlist = requesterConfig !== undefined;
+      const effectiveAllowed = canRevealAllowlist
+        ? allowAgentsRaw === undefined
+          ? configuredIds
+          : allowSet.size > 0
+            ? Array.from(allowSet)
+            : []
+        : [];
+      const allowedText = effectiveAllowed.length > 0 ? effectiveAllowed.join(", ") : "none";
+      const hint = canRevealAllowlist
+        ? allowAgentsRaw === undefined
+          ? ` (no allowAgents configured — only configured agents are allowed: ${allowedText})`
+          : ` (allowed: ${allowedText})`
+        : "";
       return {
         status: "forbidden",
-        error: `agentId is not allowed for sessions_spawn (allowed: ${allowedText})`,
+        error: `Agent "${targetAgentId}" is not allowed for sessions_spawn${hint}`,
       };
     }
   }
