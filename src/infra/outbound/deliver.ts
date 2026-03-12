@@ -118,6 +118,7 @@ type ChannelHandler = {
     overrides?: {
       replyToId?: string | null;
       threadId?: string | number | null;
+      filename?: string | null;
     },
   ) => Promise<OutboundDeliveryResult>;
 };
@@ -191,6 +192,7 @@ function createPluginHandler(
           ...resolveCtx(overrides),
           text: caption,
           mediaUrl,
+          filename: overrides?.filename ?? undefined,
         });
       }
       return sendText({
@@ -331,6 +333,7 @@ function buildPayloadSummary(payload: ReplyPayload): NormalizedOutboundPayload {
   return {
     text: payload.text ?? "",
     mediaUrls: payload.mediaUrls ?? (payload.mediaUrl ? [payload.mediaUrl] : []),
+    filename: payload.filename,
     channelData: payload.channelData,
   };
 }
@@ -724,6 +727,7 @@ async function deliverOutboundPayloadsCore(
       const sendOverrides = {
         replyToId: effectivePayload.replyToId ?? params.replyToId ?? undefined,
         threadId: params.threadId ?? undefined,
+        filename: effectivePayload.filename ?? undefined,
       };
       if (handler.sendPayload && effectivePayload.channelData) {
         const delivery = await handler.sendPayload(effectivePayload, sendOverrides);

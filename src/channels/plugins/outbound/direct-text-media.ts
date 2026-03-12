@@ -47,12 +47,14 @@ export async function sendTextMediaPayload(params: {
       ...params.ctx,
       text,
       mediaUrl: urls[0],
+      filename: params.ctx.payload.filename,
     });
     for (let i = 1; i < urls.length; i++) {
       lastResult = await params.adapter.sendMedia!({
         ...params.ctx,
         text: "",
         mediaUrl: urls[i],
+        filename: params.ctx.payload.filename,
       });
     }
     return lastResult;
