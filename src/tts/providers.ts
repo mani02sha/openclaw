@@ -34,15 +34,16 @@ export function buildTtsProviderRegistry(
   const pluginProviders = getPluginTtsProviders();
   if (pluginProviders) {
     for (const [key, provider] of Object.entries(pluginProviders)) {
-      registry.set(key, provider);
+      registry.set(key.toLowerCase(), provider);
     }
   }
 
   if (overrides) {
     for (const [key, provider] of Object.entries(overrides)) {
-      const existing = registry.get(key);
+      const normalizedKey = key.toLowerCase();
+      const existing = registry.get(normalizedKey);
       const merged = existing ? { ...existing, ...provider } : provider;
-      registry.set(key, merged);
+      registry.set(normalizedKey, merged);
     }
   }
   return registry;
