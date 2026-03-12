@@ -656,6 +656,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     const agentIdRaw = typeof p.agentId === "string" ? p.agentId.trim() : "";
     const sessionKeyRaw = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
     let agentId = agentIdRaw ? normalizeAgentId(agentIdRaw) : undefined;
+    const cfg = loadConfig();
     if (sessionKeyRaw) {
       if (classifySessionKeyShape(sessionKeyRaw) === "malformed_agent") {
         respond(
@@ -668,7 +669,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         );
         return;
       }
-      const resolved = resolveAgentIdFromSessionKey(sessionKeyRaw);
+      const resolved = resolveSessionAgentId({ sessionKey: sessionKeyRaw, config: cfg });
       if (agentId && resolved !== agentId) {
         respond(
           false,
@@ -682,7 +683,6 @@ export const agentHandlers: GatewayRequestHandlers = {
       }
       agentId = resolved;
     }
-    const cfg = loadConfig();
     const identity = resolveAssistantIdentity({ cfg, agentId });
     const avatarValue =
       resolveAssistantAvatarUrl({
