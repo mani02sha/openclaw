@@ -227,6 +227,76 @@ export function clearCommandLane(lane: string = CommandLane.Main) {
   return removed;
 }
 
+export type ResetLaneOptions = {
+  /**
+   * Reject queued-but-not-started tasks instead of draining them after reset.
+   */
+  dropQueued?: boolean;
+  /**
+   * Fail closed by default when tasks are still marked active to avoid
+   * clearing runtime bookkeeping while work may still be executing.
+   *
+   * Defaults to `true` when omitted.
+   */
+  skipIfActive?: boolean;
+  /**
+   * Explicitly allow reset with active tasks.
+   *
+   * For safety, callers must set BOTH `skipIfActive: false` and `force: true`
+   * to reset a lane that still has active task IDs.
+   */
+  force?: boolean;
+};
+
+export type ResetLaneResult = {
+  lane: string;
+  reset: boolean;
+  activeBefore: number;
+  droppedQueued: number;
+};
+
+/**
+ * Reset one lane runtime state without mutating other lanes.
+ *
+ * Unlike `resetAllLanes()`, this does not touch global gateway draining state.
+ * Callers can either preserve queued work (default) or drop it.
+ */
+export function resetLane(lane: string, opts?: ResetLaneOptions): ResetLaneResult {
+  const cleaned = lane.trim() || CommandLane.Main;
+  const state = lanes.get(cleaned);
+  if (!state) {
+    return { lane: cleaned, reset: false, activeBefore: 0, droppedQueued: 0 };
+  }
+
+  const activeBefore = state.activeTaskIds.size;
+  let droppedQueued = 0;
+
+  const skipIfActive = opts?.skipIfActive ?? true;
+  const force = opts?.force === true;
+
+  if (activeBefore > 0 && (skipIfActive || !force)) {
+    return { lane: cleaned, reset: false, activeBefore, droppedQueued };
+  }
+
+  if (opts?.dropQueued && state.queue.length > 0) {
+    const pending = state.queue.splice(0);
+    droppedQueued = pending.length;
+    for (const entry of pending) {
+      entry.reject(new CommandLaneClearedError(cleaned));
+    }
+  }
+
+  state.generation += 1;
+  state.activeTaskIds.clear();
+  state.draining = false;
+
+  if (!opts?.dropQueued && state.queue.length > 0) {
+    drainLane(cleaned);
+  }
+
+  return { lane: cleaned, reset: true, activeBefore, droppedQueued };
+}
+
 /**
  * Reset all lane runtime state to idle. Used after SIGUSR1 in-process
  * restarts where interrupted tasks' finally blocks may not run, leaving
