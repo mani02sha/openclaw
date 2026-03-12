@@ -65,6 +65,7 @@ export function buildInboundMetaSystemPrompt(ctx: TemplateContext): string {
     provider: safeTrim(ctx.Provider),
     surface: safeTrim(ctx.Surface),
     chat_type: chatType ?? (isDirect ? "direct" : undefined),
+    message_id: safeTrim(ctx.MessageSidFull) ?? safeTrim(ctx.MessageSid),
   };
 
   // Keep the instructions local to the payload so the meaning survives prompt overrides.
