@@ -462,6 +462,58 @@ describe("tryDispatchAcpReply", () => {
     }
   });
 
+  it("discards in-flight onEvent delivery after turn abort fires (turnAbortFired gate)", async () => {
+    // Regression: when the withTimeout abort fires, Promise.race resolves
+    // immediately but the abandoned work(signal) promise may still have a
+    // projector.onEvent callback mid-await. Without the turnAbortFired gate,
+    // that in-flight callback can call delivery.deliver() after the timeout
+    // error reply has already been sent, emitting contradictory responses.
+    // refs review comment 2921609064 on PR #36860.
+    vi.useFakeTimers();
+    try {
+      setReadyAcpResolution();
+      let capturedOnEvent: ((event: unknown) => Promise<void>) | undefined;
+      const { dispatcher } = createDispatcher();
+
+      managerMocks.runTurn.mockImplementationOnce(
+        ({ onEvent }: { onEvent: (event: unknown) => Promise<void>; signal?: AbortSignal }) => {
+          capturedOnEvent = onEvent;
+          // Hang indefinitely — simulates a stalled SSE connection.
+          // Promise.race in withTimeout handles the abort; we don't
+          // need to explicitly reject here.
+          return new Promise<void>(() => {});
+        },
+      );
+
+      const dispatchPromise = runDispatch({ bodyForAgent: "stall", dispatcher });
+      // Fire the withTimeout turn timer (MIN_ACP_TURN_TIMEOUT_MS = 30_000ms).
+      await vi.runAllTimersAsync();
+      // Dispatch completes via the error path once the timeout fires.
+      await dispatchPromise;
+
+      // turnAbortFired is now true. Simulate a stale in-flight onEvent call
+      // that was mid-await when the abort fired (e.g., awaiting an upstream
+      // delivery while the timeout expired).
+      expect(capturedOnEvent).toBeDefined();
+      await capturedOnEvent!({
+        type: "text_delta",
+        text: "stale-post-abort",
+        tag: "agent_message_chunk",
+      });
+
+      // No block content should have been delivered — the entry guard and
+      // the deliver() wrapper both discard stale events after abort fires.
+      expect(dispatcher.sendBlockReply).not.toHaveBeenCalled();
+      // The timeout error reply IS delivered via the direct delivery.deliver()
+      // call in the catch block, which bypasses the turnAbortFired gate.
+      expect(dispatcher.sendFinalReply).toHaveBeenCalledWith(
+        expect.objectContaining({ isError: true }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("surfaces ACP policy errors as final error replies", async () => {
     setReadyAcpResolution();
     policyMocks.resolveAcpDispatchPolicyError.mockReturnValue(

@@ -253,10 +253,22 @@ export async function tryDispatchAcpReply(params: {
           resolveAgentIdFromSessionKey(sessionKey)
         ).trim()
       : resolveAgentIdFromSessionKey(sessionKey);
+  // abortFired flag: set to true when the turn's timeout signal fires. Any
+  // in-flight projector.onEvent callback that is mid-await when the abort
+  // fires will find turnAbortFired=true on its next deliver() call and
+  // silently discard the stale output, preventing contradictory responses
+  // (timeout error reply followed by block content from the abandoned turn).
+  // refs review comment 2921609064 on PR #36860.
+  let turnAbortFired = false;
   const projector = createAcpReplyProjector({
     cfg: params.cfg,
     shouldSendToolSummaries: params.shouldSendToolSummaries,
-    deliver: delivery.deliver,
+    deliver: (kind, payload, meta) => {
+      if (turnAbortFired) {
+        return Promise.resolve(false);
+      }
+      return delivery.deliver(kind, payload, meta);
+    },
     provider: params.ctx.Surface ?? params.ctx.Provider,
     accountId: params.ctx.AccountId,
   });
@@ -313,17 +325,35 @@ export async function tryDispatchAcpReply(params: {
       minMs: MIN_ACP_TURN_TIMEOUT_MS,
     });
     await withTimeout(
-      (signal) =>
-        acpManager.runTurn({
+      (signal) => {
+        // Register abort listener before runTurn so the flag is set
+        // synchronously when the timeout fires, before any microtask runs.
+        signal?.addEventListener(
+          "abort",
+          () => {
+            turnAbortFired = true;
+          },
+          { once: true },
+        );
+        return acpManager.runTurn({
           cfg: params.cfg,
           sessionKey,
           text: promptText,
           attachments: attachments.length > 0 ? attachments : undefined,
           mode: "prompt",
           requestId: resolveAcpRequestId(params.ctx),
-          onEvent: (event) => projector.onEvent(event),
+          onEvent: (event) => {
+            // Entry guard: skip events that arrive after the abort fires.
+            // The deliver() wrapper above catches the in-flight case where
+            // the abort fires while projector.onEvent is already awaiting.
+            if (turnAbortFired) {
+              return Promise.resolve();
+            }
+            return projector.onEvent(event);
+          },
           signal,
-        }),
+        });
+      },
       turnTimeoutMs,
       "ACP turn",
     );
