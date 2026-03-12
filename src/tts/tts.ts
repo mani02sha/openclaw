@@ -606,8 +606,14 @@ export async function textToSpeech(params: {
       try {
         const apiKey = resolveTtsApiKey(config, provider) ?? "";
         const fetchFn = resolveProxyFetchFromEnv();
+        const providerOverrides =
+          params.overrides?.provider === provider
+            ? (params.overrides as Record<string, { voice?: string; model?: string }>)[provider]
+            : undefined;
         const result = await pluginTtsProvider.textToSpeech({
           text: params.text,
+          model: providerOverrides?.model,
+          voice: providerOverrides?.voice,
           apiKey,
           fetchFn,
           timeoutMs: config.timeoutMs,
@@ -816,8 +822,13 @@ export async function textToSpeechTelephony(params: {
       try {
         const apiKey = resolveTtsApiKey(config, provider) ?? "";
         const fetchFn = resolveProxyFetchFromEnv();
+        const providerConfig = config[provider as keyof typeof config] as
+          | { model?: string; voice?: string }
+          | undefined;
         const result = await pluginTtsProvider.textToSpeech({
           text: params.text,
+          model: providerConfig?.model,
+          voice: providerConfig?.voice,
           apiKey,
           fetchFn,
           timeoutMs: config.timeoutMs,

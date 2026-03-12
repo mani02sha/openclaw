@@ -172,7 +172,13 @@ function mapEmbeddingCapability(cap: string): cap is "embedding" {
   return cap === "embedding";
 }
 
-function getPluginEmbeddingProvidersSync(): Record<string, EmbeddingProvider> {
+function getEmbeddingTimeout(options: EmbeddingProviderOptions): number {
+  return options.config?.memory?.qmd?.limits?.timeoutMs ?? 60000;
+}
+
+function getPluginEmbeddingProvidersSync(
+  options: EmbeddingProviderOptions,
+): Record<string, EmbeddingProvider> {
   const providers = getPluginProvidersByCapability(
     mapEmbeddingCapability,
     (p: PluginProviderEntry) => {
@@ -181,6 +187,8 @@ function getPluginEmbeddingProvidersSync(): Record<string, EmbeddingProvider> {
             text: string;
             model?: string;
             apiKey: string;
+            baseUrl?: string;
+            headers?: Record<string, string>;
             timeoutMs: number;
           }) => Promise<{ embedding: number[] }>)
         | undefined;
@@ -189,6 +197,8 @@ function getPluginEmbeddingProvidersSync(): Record<string, EmbeddingProvider> {
             texts: string[];
             model?: string;
             apiKey: string;
+            baseUrl?: string;
+            headers?: Record<string, string>;
             timeoutMs: number;
           }) => Promise<{ embeddings: number[][] }>)
         | undefined;
@@ -206,9 +216,11 @@ function getPluginEmbeddingProvidersSync(): Record<string, EmbeddingProvider> {
           }
           const result = await embedFn({
             text,
-            model: p.id,
-            apiKey: "",
-            timeoutMs: 60000,
+            model: options.model,
+            apiKey: typeof options.remote?.apiKey === "string" ? options.remote.apiKey : "",
+            baseUrl: options.remote?.baseUrl,
+            headers: options.remote?.headers,
+            timeoutMs: getEmbeddingTimeout(options),
           });
           return result.embedding;
         },
@@ -221,9 +233,11 @@ function getPluginEmbeddingProvidersSync(): Record<string, EmbeddingProvider> {
                 }
                 const result = await embedFn({
                   text,
-                  model: p.id,
-                  apiKey: "",
-                  timeoutMs: 60000,
+                  model: options.model,
+                  apiKey: typeof options.remote?.apiKey === "string" ? options.remote.apiKey : "",
+                  baseUrl: options.remote?.baseUrl,
+                  headers: options.remote?.headers,
+                  timeoutMs: getEmbeddingTimeout(options),
                 });
                 return result.embedding;
               }),
@@ -232,9 +246,11 @@ function getPluginEmbeddingProvidersSync(): Record<string, EmbeddingProvider> {
           }
           const result = await embedBatchFn({
             texts,
-            model: p.id,
-            apiKey: "",
-            timeoutMs: 60000,
+            model: options.model,
+            apiKey: typeof options.remote?.apiKey === "string" ? options.remote.apiKey : "",
+            baseUrl: options.remote?.baseUrl,
+            headers: options.remote?.headers,
+            timeoutMs: getEmbeddingTimeout(options),
           });
           return result.embeddings;
         },
@@ -249,8 +265,10 @@ function getPluginEmbeddingProvidersSync(): Record<string, EmbeddingProvider> {
   return normalized;
 }
 
-function getOrCreatePluginEmbeddingProviders(): Record<string, EmbeddingProvider> {
-  return getPluginEmbeddingProvidersSync();
+function getOrCreatePluginEmbeddingProviders(
+  options: EmbeddingProviderOptions,
+): Record<string, EmbeddingProvider> {
+  return getPluginEmbeddingProvidersSync(options);
 }
 
 export async function createEmbeddingProvider(
@@ -259,7 +277,7 @@ export async function createEmbeddingProvider(
   const requestedProvider = options.provider;
   const fallback = options.fallback;
 
-  const pluginProviders = getOrCreatePluginEmbeddingProviders();
+  const pluginProviders = getOrCreatePluginEmbeddingProviders(options);
   const normalizedRequested = requestedProvider.toLowerCase();
   if (pluginProviders[normalizedRequested]) {
     return { provider: pluginProviders[normalizedRequested], requestedProvider };
