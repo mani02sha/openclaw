@@ -195,6 +195,10 @@ export async function waitForGatewayHealthyRestart(params: {
   const attempts = params.attempts ?? DEFAULT_RESTART_HEALTH_ATTEMPTS;
   const delayMs = params.delayMs ?? DEFAULT_RESTART_HEALTH_DELAY_MS;
 
+  // Initial delay: give the new process time to start after /Run
+  // This avoids false positives from checking too early
+  await sleep(3000);
+
   let snapshot = await inspectGatewayRestart({
     service: params.service,
     port: params.port,
@@ -206,8 +210,24 @@ export async function waitForGatewayHealthyRestart(params: {
     if (snapshot.healthy) {
       return snapshot;
     }
-    if (snapshot.staleGatewayPids.length > 0 && snapshot.runtime.status !== "running") {
-      return snapshot;
+    // Tolerate stale processes during restart - they're expected to exit soon
+    // However, if runtime is not running and stale PIDs exist, return immediately
+    // to allow cleanup/retry logic to run (don't wait full timeout)
+    if (snapshot.staleGatewayPids.length > 0) {
+      if (snapshot.runtime.status !== "running") {
+        // New process hasn't started yet and old processes are still around
+        // Return immediately to allow stale PID termination
+        return snapshot;
+      }
+      // Runtime is running but stale PIDs exist - wait briefly then recheck
+      await sleep(delayMs);
+      snapshot = await inspectGatewayRestart({
+        service: params.service,
+        port: params.port,
+        env: params.env,
+        includeUnknownListenersAsStale: params.includeUnknownListenersAsStale,
+      });
+      continue;
     }
     await sleep(delayMs);
     snapshot = await inspectGatewayRestart({
