@@ -30,6 +30,7 @@ import { validateRegistryNpmSpec } from "../infra/npm-registry-spec.js";
 import { extensionUsesSkippedScannerPath, isPathInside } from "../security/scan-paths.js";
 import * as skillScanner from "../security/skill-scanner.js";
 import { CONFIG_DIR, resolveUserPath } from "../utils.js";
+import { RESERVED_CHANNEL_IDS } from "../utils/message-channel.js";
 import {
   loadPluginManifest,
   resolvePackageExtensionEntries,
@@ -84,6 +85,8 @@ function safeFileName(input: string): string {
   return safeDirName(input);
 }
 
+// RESERVED_CHANNEL_IDS imported from message-channel.ts — shared with registry.ts
+
 function validatePluginId(pluginId: string): string | null {
   if (!pluginId) {
     return "invalid plugin name: missing";
@@ -93,6 +96,9 @@ function validatePluginId(pluginId: string): string | null {
   }
   if (pluginId.includes("/") || pluginId.includes("\\")) {
     return "invalid plugin name: path separators not allowed";
+  }
+  if (RESERVED_CHANNEL_IDS.has(pluginId.toLowerCase())) {
+    return `invalid plugin name: "${pluginId}" is a reserved internal channel id`;
   }
   return null;
 }
