@@ -140,21 +140,34 @@ This is useful when you want every message on a channel to route through an ACP 
 
 When a specific peer binding and a catch-all binding both match, the specific peer binding takes priority.
 
-### Quick start: route all Feishu/QQ messages through ACP
+### Quick start: route all channel messages through ACP
 
-Add this to your `openclaw.json` to make all Feishu and QQ conversations use your paid agent CLI (Claude Code, Codex, etc.) instead of the built-in PI agent:
+Use `acp.defaultChannels` to make all conversations on a channel use ACP automatically. No `bindings[]` entries needed. Each conversation gets its own isolated ACP session.
+
+This lets you reuse your existing Claude Code or Codex subscription as the core agent engine, replacing the built-in PI agent with a single config change.
+
+**CLI (one command):**
+
+```sh
+openclaw config set acp.defaultChannels '["feishu","qqbot"]'
+```
+
+**Config file (`openclaw.json`):**
 
 ```json5
 {
-  acp: { enabled: true, backend: "acpx", defaultAgent: "claude" },
-  bindings: [
-    { type: "acp", agentId: "main", match: { channel: "feishu", accountId: "*" } },
-    { type: "acp", agentId: "main", match: { channel: "qqbot", accountId: "*" } },
-  ],
+  acp: {
+    enabled: true,
+    backend: "acpx",
+    defaultAgent: "claude", // or "codex", "opencode", "gemini"
+    defaultChannels: ["feishu", "qqbot"],
+  },
 }
 ```
 
-Replace `"claude"` with `"codex"` or another ACP agent id to use a different harness. The `accountId: "*"` wildcard matches all bot accounts on that channel.
+Supported values: `"discord"`, `"telegram"`, `"feishu"`, `"qqbot"`.
+
+Explicit `bindings[]` entries always take priority over `defaultChannels` when both match the same conversation, so you can still use fine-grained bindings for specific conversations while using `defaultChannels` as the catch-all.
 
 ### Runtime defaults per agent
 
