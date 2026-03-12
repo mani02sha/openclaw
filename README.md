@@ -133,6 +133,7 @@ Run `openclaw doctor` to surface risky/misconfigured DM policies.
 - **[First-class tools](https://docs.openclaw.ai/tools)** — browser, canvas, nodes, cron, sessions, and Discord/Slack actions.
 - **[Companion apps](https://docs.openclaw.ai/platforms/macos)** — macOS menu bar app + iOS/Android [nodes](https://docs.openclaw.ai/nodes).
 - **[Onboarding](https://docs.openclaw.ai/start/wizard) + [skills](https://docs.openclaw.ai/tools/skills)** — wizard-driven setup with bundled/managed/workspace skills.
+- **[ACP agent runtime](https://docs.openclaw.ai/tools/acp-agents)** — bring your own agent CLI (Claude Code, Codex, Gemini CLI, OpenCode) and reuse your existing subscriptions as the agent engine across any channel.
 
 ## Star History
 
@@ -145,6 +146,7 @@ Run `openclaw doctor` to surface risky/misconfigured DM policies.
 - [Gateway WS control plane](https://docs.openclaw.ai/gateway) with sessions, presence, config, cron, webhooks, [Control UI](https://docs.openclaw.ai/web), and [Canvas host](https://docs.openclaw.ai/platforms/mac/canvas#canvas-a2ui).
 - [CLI surface](https://docs.openclaw.ai/tools/agent-send): gateway, agent, send, [wizard](https://docs.openclaw.ai/start/wizard), and [doctor](https://docs.openclaw.ai/gateway/doctor).
 - [Pi agent runtime](https://docs.openclaw.ai/concepts/agent) in RPC mode with tool streaming and block streaming.
+- [ACP agent runtime](https://docs.openclaw.ai/tools/acp-agents): bring your own agent CLI — use Claude Code, Codex, Gemini CLI, or OpenCode as the agent engine. Reuse existing subscriptions with a single config line (`acp.defaultChannels`).
 - [Session model](https://docs.openclaw.ai/concepts/session): `main` for direct chats, group isolation, activation modes, queue modes, reply-back. Group rules: [Groups](https://docs.openclaw.ai/channels/groups).
 - [Media pipeline](https://docs.openclaw.ai/nodes/images): images/audio/video, transcription hooks, size caps, temp file lifecycle. Audio details: [Audio](https://docs.openclaw.ai/nodes/audio).
 
@@ -195,6 +197,7 @@ WhatsApp / Telegram / Slack / Discord / Google Chat / Signal / iMessage / BlueBu
 └──────────────┬────────────────┘
                │
                ├─ Pi agent (RPC)
+               ├─ ACP agents (Claude Code, Codex, Gemini CLI, ...)
                ├─ CLI (openclaw …)
                ├─ WebChat UI
                ├─ macOS app
@@ -328,6 +331,22 @@ Minimal `~/.openclaw/openclaw.json` (model + defaults):
 ```
 
 [Full configuration reference (all keys + examples).](https://docs.openclaw.ai/gateway/configuration)
+
+## ACP: bring your own agent CLI (optional)
+
+Already paying for Claude Code, Codex, or Gemini CLI? Use them as the agent engine for any channel — no extra API keys needed.
+
+```sh
+# Enable ACP with your preferred agent CLI
+openclaw config set acp.enabled true
+openclaw config set acp.backend acpx
+openclaw config set acp.defaultAgent claude          # or: codex, opencode, gemini
+openclaw config set acp.defaultChannels '["feishu","qqbot","discord","telegram"]'
+```
+
+Every conversation on those channels gets its own persistent ACP session. The Gateway handles routing, session lifecycle, and message delivery — the agent CLI does the thinking.
+
+Details: [ACP agents](https://docs.openclaw.ai/tools/acp-agents) · [ACP CLI](https://docs.openclaw.ai/cli/acp)
 
 ## Security model (important)
 
