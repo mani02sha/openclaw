@@ -263,6 +263,7 @@ type LoginOptions = {
   provider?: string;
   method?: string;
   setDefault?: boolean;
+  replace?: boolean;
 };
 
 export function resolveRequestedLoginProviderOrThrow(
@@ -318,6 +319,7 @@ async function runBuiltInOpenAICodexLogin(params: {
 
   const profileId = await writeOAuthCredentials("openai-codex", creds, params.agentDir, {
     syncSiblingAgents: true,
+    replaceExisting: params.opts.replace === true,
   });
   await updateConfig((cfg) => {
     let next = applyAuthProfileConfig(cfg, {
@@ -388,6 +390,12 @@ export async function modelsAuthLoginCommand(opts: LoginOptions, runtime: Runtim
 
   if (!selectedProvider) {
     throw new Error("Unknown provider. Use --provider <id> to pick a provider plugin.");
+  }
+
+  if (opts.replace) {
+    runtime.log(
+      "Note: --replace only affects built-in --provider openai-codex login; plugin providers manage overwrites themselves.",
+    );
   }
 
   const chosenMethod =

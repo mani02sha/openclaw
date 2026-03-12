@@ -172,7 +172,7 @@ describe("modelsAuthLoginCommand", () => {
       "openai-codex",
       expect.any(Object),
       "/tmp/openclaw/agents/main",
-      { syncSiblingAgents: true },
+      { syncSiblingAgents: true, replaceExisting: false },
     );
     expect(mocks.resolvePluginProviders).not.toHaveBeenCalled();
     expect(lastUpdatedConfig?.auth?.profiles?.["openai-codex:user@example.com"]).toMatchObject({
@@ -183,7 +183,7 @@ describe("modelsAuthLoginCommand", () => {
       "Auth profile: openai-codex:user@example.com (openai-codex/oauth)",
     );
     expect(runtime.log).toHaveBeenCalledWith(
-      "Default model available: openai-codex/gpt-5.3-codex (use --set-default to apply)",
+      "Default model available: openai-codex/gpt-5.4 (use --set-default to apply)",
     );
   });
 
@@ -193,9 +193,9 @@ describe("modelsAuthLoginCommand", () => {
     await modelsAuthLoginCommand({ provider: "openai-codex", setDefault: true }, runtime);
 
     expect(lastUpdatedConfig?.agents?.defaults?.model).toEqual({
-      primary: "openai-codex/gpt-5.3-codex",
+      primary: "openai-codex/gpt-5.4",
     });
-    expect(runtime.log).toHaveBeenCalledWith("Default model set to openai-codex/gpt-5.3-codex");
+    expect(runtime.log).toHaveBeenCalledWith("Default model set to openai-codex/gpt-5.4");
   });
 
   it("keeps existing plugin error behavior for non built-in providers", async () => {
@@ -203,6 +203,29 @@ describe("modelsAuthLoginCommand", () => {
 
     await expect(modelsAuthLoginCommand({ provider: "anthropic" }, runtime)).rejects.toThrow(
       "No provider plugins found.",
+    );
+  });
+
+  it("warns that --replace only applies to built-in openai-codex login", async () => {
+    const runtime = createRuntime();
+    mocks.resolvePluginProviders.mockReturnValue([
+      {
+        id: "plugin-provider",
+        label: "Plugin Provider",
+        auth: [
+          {
+            id: "oauth",
+            label: "OAuth",
+            run: vi.fn(async () => ({ profiles: [], defaultModel: undefined })),
+          },
+        ],
+      },
+    ]);
+
+    await modelsAuthLoginCommand({ provider: "plugin-provider", replace: true }, runtime);
+
+    expect(runtime.log).toHaveBeenCalledWith(
+      "Note: --replace only affects built-in --provider openai-codex login; plugin providers manage overwrites themselves.",
     );
   });
 
